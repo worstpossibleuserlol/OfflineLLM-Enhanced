@@ -10,9 +10,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -33,6 +37,9 @@ fun InputBar(
     onStop: () -> Unit,
     isGenerating: Boolean,
     enabled: Boolean,
+    onAttach: () -> Unit,
+    onVoice: () -> Unit,
+    isListening: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -41,6 +48,16 @@ fun InputBar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
+        IconButton(onClick = onAttach, enabled = enabled && !isGenerating, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Filled.AttachFile, contentDescription = "Attach files")
+        }
+        IconButton(onClick = onVoice, enabled = !isGenerating, modifier = Modifier.size(44.dp)) {
+            Icon(
+                imageVector = if (isListening) Icons.Filled.MicOff else Icons.Filled.Mic,
+                contentDescription = if (isListening) "Stop voice input" else "Start offline voice input",
+                tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,

@@ -11,7 +11,7 @@ import com.jegly.offlineLLM.data.local.entities.ModelInfo
 
 @Database(
     entities = [Conversation::class, Message::class, ModelInfo::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class ChatDatabase : RoomDatabase() {

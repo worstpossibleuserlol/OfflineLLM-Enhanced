@@ -25,7 +25,8 @@ data class ExportedChat(
 data class ExportedMessage(
     val role: String,
     val content: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val attachmentsJson: String = "[]"
 )
 
 @Serializable
@@ -74,12 +75,13 @@ class ChatRepository @Inject constructor(
     suspend fun getMessagesSync(conversationId: String): List<Message> =
         messageDao.getMessagesForConversationSync(conversationId)
 
-    suspend fun addMessage(conversationId: String, role: String, content: String, tokenCount: Int = 0): Message {
+    suspend fun addMessage(conversationId: String, role: String, content: String, tokenCount: Int = 0, attachmentsJson: String = "[]"): Message {
         val message = Message(
             conversationId = conversationId,
             role = role,
             content = content,
-            tokenCount = tokenCount
+            tokenCount = tokenCount,
+            attachmentsJson = attachmentsJson
         )
         messageDao.insert(message)
         conversationDao.incrementMessageCount(conversationId)
@@ -154,7 +156,8 @@ class ChatRepository @Inject constructor(
                             conversationId = conversation.id,
                             role = msg.role,
                             content = msg.content,
-                            timestamp = msg.timestamp
+                            timestamp = msg.timestamp,
+                            attachmentsJson = msg.attachmentsJson
                         )
                     )
                 }

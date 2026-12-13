@@ -1,6 +1,7 @@
 package com.jegly.offlineLLM.ui.screens
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.InferenceEngine
@@ -16,6 +17,11 @@ import com.jegly.offlineLLM.data.repository.SettingsRepository
 import com.jegly.offlineLLM.utils.MemoryMonitor
 import com.jegly.offlineLLM.utils.TtsHelper
 import com.jegly.offlineLLM.utils.SecurityUtils
+import com.jegly.offlineLLM.utils.LocalAttachmentStore
+import com.jegly.offlineLLM.utils.StoredAttachment
+import com.jegly.offlineLLM.utils.LocalKnowledgeBase
+import com.jegly.offlineLLM.utils.OfflineSpeechInput
+import com.jegly.offlineLLM.utils.GenerationHistory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +50,9 @@ data class ChatUiState(
     val sensitiveDataAccessibilityEnabled: Boolean = false,
     val contextUsed: Int = 0,
     val contextMax: Int = 4096,
+    val pendingAttachments: List<StoredAttachment> = emptyList(),
+    val transcribedText: String = "",
+    val isListening: Boolean = false,
 )
 
 @HiltViewModel
@@ -64,6 +73,14 @@ class ChatViewModel @Inject constructor(
 
     private val memoryMonitor = MemoryMonitor(application)
     private val ttsHelper = TtsHelper(application)
+    private val attachmentStore = LocalAttachmentStore(application)
+    private val knowledgeBase = LocalKnowledgeBase(application)
+    private val generationHistory = GenerationHistory(application)
+    private val speechInput = OfflineSpeechInput(
+        application,
+        onResult = { recognized -> _uiState.update { it.copy(transcribedText = recognized, isListening = false) } },
+        onError = { message -> _uiState.update { it.copy(isListening = false, errorMessage = message) } }
+    )
     private var navigationJob: kotlinx.coroutines.Job? = null
 
     init {
@@ -185,15 +202,86 @@ class ChatViewModel @Inject constructor(
         )
     }
 
+
+    fun addAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            for (uri in uris) {
+                try {
+                    val attachment = attachmentStore.import(uri)
+                    if (attachment.kind == "document" && attachment.isTextIndexed) knowledgeBase.index(attachment)
+                    _uiState.update { state -> state.copy(pendingAttachments = state.pendingAttachments + attachment) }
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(errorMessage = "Could not add attachment: ${e.message ?: "unknown error"}") }
+                }
+            }
+        }
+    }
+
+    fun clearPendingAttachments() {
+        _uiState.value.pendingAttachments.forEach { attachmentStore.delete(it) }
+        _uiState.update { it.copy(pendingAttachments = emptyList()) }
+    }
+
+    fun clearTranscribedText() { _uiState.update { it.copy(transcribedText = "") } }
+
+    fun startVoiceInput() {
+        val started = speechInput.start()
+        _uiState.update { it.copy(isListening = started) }
+    }
+
+    fun stopVoiceInput() {
+        speechInput.stop()
+        _uiState.update { it.copy(isListening = false) }
+    }
+
     fun sendMessage(text: String) {
         val sanitized = SecurityUtils.sanitizePrompt(text)
-        if (sanitized.isBlank()) return
+        val attachments = _uiState.value.pendingAttachments
+        if (sanitized.isBlank() && attachments.isEmpty()) return
 
         val conversation = _uiState.value.currentConversation ?: return
 
         viewModelScope.launch {
-            // Save user message
-            chatRepository.addMessage(conversation.id, "user", sanitized)
+            val userText = buildString {
+                if (sanitized.isNotBlank()) append(sanitized)
+                if (attachments.isNotEmpty()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append("Attachments: ")
+                    append(attachments.joinToString { it.displayName })
+                }
+            }
+            val retrievedChunks = if (sanitized.isNotBlank()) knowledgeBase.search(sanitized, limit = 5) else emptyList()
+            val modelPrompt = buildString {
+                append(sanitized.ifBlank { "Please review the attached files and tell me what can be processed." })
+                if (retrievedChunks.isNotEmpty()) {
+                    append("\n\nRelevant excerpts from the local knowledge base. Cite the source filenames when using them:\n")
+                    retrievedChunks.forEach { chunk ->
+                        append("\n[Source: ")
+                        append(chunk.sourceName)
+                        append(", segment ")
+                        append(chunk.ordinal + 1)
+                        append("]\n")
+                        append(chunk.text)
+                        append("\n")
+                    }
+                }
+                val visual = attachments.filter { it.kind == "image" || it.kind == "video" }
+                if (visual.isNotEmpty()) {
+                    append("\n\nIMPORTANT CAPABILITY LIMITATION: These image/video files are stored locally, but this build's llama.cpp JNI interface is text-only and has not inspected their pixels, frames, or audio. Do not describe their visual contents or claim to have watched them. Explain that multimodal model support is not yet connected.")
+                }
+                val unparsed = attachments.filter { it.kind == "document" && !it.isTextIndexed }
+                if (unparsed.isNotEmpty()) {
+                    append("\n\nThese document formats were stored but not text-indexed by the local parser: ")
+                    append(unparsed.joinToString { it.displayName })
+                    append(". Do not claim to have read them.")
+                }
+            }
+            chatRepository.addMessage(
+                conversation.id, "user", userText,
+                attachmentsJson = Json { encodeDefaults = true }.encodeToString(attachments)
+            )
+            _uiState.update { it.copy(pendingAttachments = emptyList()) }
 
             // Auto-title on first message
             if (conversation.title.startsWith("Chat ") || conversation.title == "New Chat") {
@@ -216,7 +304,7 @@ class ChatViewModel @Inject constructor(
             // llama_chat_apply_template — no manual pre-formatting. The native
             // layer feeds only the new turn incrementally into the KV cache.
             inferenceEngine.generateResponse(
-                query = sanitized,
+                query = modelPrompt,
                 onToken = { partial ->
                     _uiState.update { it.copy(partialResponse = partial) }
                 },
@@ -224,6 +312,13 @@ class ChatViewModel @Inject constructor(
                     viewModelScope.launch {
                         chatRepository.addMessage(
                             conversation.id, "assistant", result.response
+                        )
+                        generationHistory.record(
+                            modelId = settingsRepository.activeModelId.toString(),
+                            backend = inferenceEngine.getBackendInfo(),
+                            tokensPerSecond = result.tokensPerSecond,
+                            durationSeconds = result.durationSeconds,
+                            contextUsed = result.contextLengthUsed
                         )
                         _uiState.update {
                             it.copy(
@@ -372,6 +467,7 @@ class ChatViewModel @Inject constructor(
                         role = msg.role,
                         content = msg.content,
                         timestamp = msg.timestamp,
+                        attachmentsJson = msg.attachmentsJson,
                     )
                 }
             )
@@ -397,6 +493,7 @@ class ChatViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         memoryMonitor.stopMonitoring()
+        speechInput.destroy()
         ttsHelper.shutdown()
     }
 }
