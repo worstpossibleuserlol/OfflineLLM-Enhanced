@@ -13,7 +13,7 @@ class OfflineSpeechInput(context: Context, private val onResult: (String) -> Uni
     private var recognizer: SpeechRecognizer? = null
 
     fun start(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             onError("On-device speech recognition requires Android 13 or newer."); return false
         }
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
