@@ -216,7 +216,7 @@ The configured minimum Android version is Android 13 (API 33). The native build 
 
     sdkmanager --channel=3 --install \
       "platform-tools" \
-      "platforms;android-37" \
+      "platforms;android-37.0" \
       "build-tools;37.0.0" \
       "ndk;27.2.12479018" \
       "cmake;3.22.1"
