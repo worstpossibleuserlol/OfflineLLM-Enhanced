@@ -3,9 +3,11 @@ package com.jegly.offlineLLM.ui.screens
 import android.app.Application
 import android.net.Uri
 import android.widget.Toast
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.ModelManager
+import com.jegly.offlineLLM.ai.AssistantProfile
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
 import com.jegly.offlineLLM.data.repository.ChatRepository
 import com.jegly.offlineLLM.data.repository.ExportData
@@ -22,6 +24,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
     val models: List<ModelInfo> = emptyList(),
@@ -63,6 +69,11 @@ data class SettingsUiState(
     val gpuDeviceName: String = "",
     val backendInfo: String = "",
     val isImportingModel: Boolean = false,
+    val assistantProfiles: List<AssistantProfile> = emptyList(),
+    val activeAssistantProfileId: String = "",
+    val ttsSpeechRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    val multimodalProjectorPath: String = "",
 )
 
 @HiltViewModel
@@ -133,6 +144,11 @@ class SettingsViewModel @Inject constructor(
             useMlock = settingsRepository.useMlock,
             kvCacheQ8 = settingsRepository.kvCacheQ8,
             numThreads = settingsRepository.numThreads,
+            assistantProfiles = settingsRepository.assistantProfiles,
+            activeAssistantProfileId = settingsRepository.activeAssistantProfileId,
+            ttsSpeechRate = settingsRepository.ttsSpeechRate,
+            ttsPitch = settingsRepository.ttsPitch,
+            multimodalProjectorPath = settingsRepository.multimodalProjectorPath,
         )
     }
 
@@ -196,6 +212,19 @@ class SettingsViewModel @Inject constructor(
         _uiState.update { it.copy(sensitiveDataAccessibilityEnabled = enabled) }
     }
 
+
+    fun setTtsSpeechRate(value: Float) {
+        val safe = value.coerceIn(0.5f, 2.0f)
+        settingsRepository.ttsSpeechRate = safe
+        _uiState.update { it.copy(ttsSpeechRate = safe) }
+    }
+
+    fun setTtsPitch(value: Float) {
+        val safe = value.coerceIn(0.5f, 2.0f)
+        settingsRepository.ttsPitch = safe
+        _uiState.update { it.copy(ttsPitch = safe) }
+    }
+
     fun setSystemPrompt(key: String) {
         settingsRepository.systemPromptKey = key
         _uiState.update { it.copy(systemPromptKey = key) }
@@ -204,6 +233,44 @@ class SettingsViewModel @Inject constructor(
     fun setCustomSystemPrompt(value: String) {
         settingsRepository.customSystemPrompt = value
         _uiState.update { it.copy(customSystemPrompt = value) }
+    }
+
+
+    fun saveAssistantProfile(name: String, systemPrompt: String, editingId: String? = null) {
+        val cleanName = name.trim().take(60)
+        val cleanPrompt = systemPrompt.trim().take(12000)
+        if (cleanName.isBlank() || cleanPrompt.isBlank()) return
+
+        val current = settingsRepository.assistantProfiles
+        val existing = editingId?.let { id -> current.find { it.id == id } }
+        val saved = existing?.copy(
+            name = cleanName,
+            systemPrompt = cleanPrompt,
+            updatedAt = System.currentTimeMillis()
+        ) ?: AssistantProfile(name = cleanName, systemPrompt = cleanPrompt)
+        val updated = if (existing == null) current + saved else current.map { if (it.id == saved.id) saved else it }
+        settingsRepository.assistantProfiles = updated
+        settingsRepository.activeAssistantProfileId = saved.id
+        _uiState.update { it.copy(assistantProfiles = updated, activeAssistantProfileId = saved.id) }
+    }
+
+    fun activateAssistantProfile(id: String) {
+        if (settingsRepository.assistantProfiles.none { it.id == id }) return
+        settingsRepository.activeAssistantProfileId = id
+        _uiState.update { it.copy(activeAssistantProfileId = id) }
+    }
+
+    fun clearAssistantProfileSelection() {
+        settingsRepository.activeAssistantProfileId = ""
+        _uiState.update { it.copy(activeAssistantProfileId = "") }
+    }
+
+    fun deleteAssistantProfile(id: String) {
+        val updated = settingsRepository.assistantProfiles.filterNot { it.id == id }
+        settingsRepository.assistantProfiles = updated
+        val activeId = if (settingsRepository.activeAssistantProfileId == id) "" else settingsRepository.activeAssistantProfileId
+        settingsRepository.activeAssistantProfileId = activeId
+        _uiState.update { it.copy(assistantProfiles = updated, activeAssistantProfileId = activeId) }
     }
 
     fun setTheme(mode: ThemeMode) {
@@ -312,6 +379,65 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             modelManager.deleteModel(modelId)
         }
+    }
+
+
+    fun importMultimodalProjector(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = application.contentResolver
+            val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+            } ?: "mmproj.gguf"
+            if (!name.endsWith(".gguf", true) || !name.contains("mmproj", true)) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Select a matching mmproj GGUF sidecar.", Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
+            val directory = File(application.filesDir, "models/mmproj").apply { mkdirs() }
+            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(140)
+            val temp = File(directory, "$safe.part")
+            val destination = File(directory, safe)
+            try {
+                resolver.openInputStream(uri)?.use { input ->
+                    temp.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 8L * 1024L * 1024L * 1024L) throw IOException("Projector exceeds 8 GiB.")
+                            output.write(buffer, 0, count)
+                        }
+                        if (total < 8L) throw IOException("Projector is too small to be GGUF.")
+                    }
+                } ?: throw IOException("Could not read selected file.")
+                val isGguf = temp.inputStream().use { input ->
+                    val magic = ByteArray(4)
+                    input.read(magic) == 4 && magic.contentEquals(byteArrayOf(71,71,85,70).map { it.toByte() }.toByteArray())
+                }
+                if (!isGguf) throw IOException("Invalid GGUF magic.")
+                if (destination.exists() && !destination.delete()) throw IOException("Could not replace existing projector.")
+                if (!temp.renameTo(destination)) throw IOException("Could not finalise projector import.")
+                settingsRepository.multimodalProjectorPath = destination.absolutePath
+                _uiState.update { it.copy(multimodalProjectorPath = destination.absolutePath) }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Projector imported. Reload the model to activate it.", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                temp.delete()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Projector import failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun clearMultimodalProjector() {
+        settingsRepository.multimodalProjectorPath = ""
+        _uiState.update { it.copy(multimodalProjectorPath = "") }
     }
 
     fun importModel(uri: Uri) {

@@ -51,6 +51,7 @@ target_include_directories(
         ${GGML_DIR}/include
         ${GGML_DIR}/src
         ${LLAMA_DIR}/include
+        ${LLAMA_DIR}/tools/mtmd
 )
 target_compile_options(
         smollm
@@ -64,7 +65,7 @@ target_compile_options(
 # helpers the wrapper needed are reimplemented locally on the llama.h C API.
 target_link_libraries(
         smollm
-        android log llama vulkan
+        android log llama mtmd vulkan
 )
 target_link_options(
         smollm

@@ -20,6 +20,8 @@ class SmolLM {
 
     @Volatile private var nativePtr = 0L
 
+    data class MediaInput(val path: String, val label: String, val deleteAfterUse: Boolean = false)
+
     data class InferenceParams(
         val minP: Float = 0.1f,
         val temperature: Float = 0.7f,
@@ -38,6 +40,7 @@ class SmolLM {
         val numThreadsBatch: Int = -1,
         // Q8_0-quantized KV cache — halves KV memory at long contexts.
         val kvCacheQ8: Boolean = false,
+        val mmprojPath: String = "",
     )
 
     object DefaultParams {
@@ -81,6 +84,7 @@ class SmolLM {
                 params.nGpuLayers,
                 params.numThreadsBatch,
                 params.kvCacheQ8,
+                params.mmprojPath,
             )
         }
 
@@ -151,10 +155,12 @@ class SmolLM {
         if (ptr != 0L) stopCompletion(ptr)
     }
 
-    fun getResponseAsFlow(query: String): Flow<String> = flow {
+    fun getResponseAsFlow(query: String, mediaInputs: List<MediaInput> = emptyList()): Flow<String> = flow {
         verifyHandle()
+        require(mediaInputs.size <= 16) { "A maximum of 16 media inputs can be processed per message." }
         val ptr = nativePtr
-        startCompletion(ptr, query)
+        if (mediaInputs.isEmpty()) startCompletion(ptr, query)
+        else startCompletionWithMedia(ptr, query, mediaInputs.map { it.path }.toTypedArray(), mediaInputs.map { it.label }.toTypedArray())
         try {
             while (nativePtr != 0L) {
                 val piece = completionLoop(nativePtr)
@@ -202,7 +208,7 @@ class SmolLM {
         modelPath: String, minP: Float, temperature: Float, topP: Float, topK: Int,
         repeatPenalty: Float, storeChats: Boolean, contextSize: Long, chatTemplate: String,
         nThreads: Int, useMmap: Boolean, useMlock: Boolean, nGpuLayers: Int,
-        nThreadsBatch: Int, kvCacheQ8: Boolean
+        nThreadsBatch: Int, kvCacheQ8: Boolean, mmprojPath: String
     ): Long
     private external fun initBackends(nativeLibDir: String)
 
@@ -213,6 +219,7 @@ class SmolLM {
     private external fun getContextSizeUsed(modelPtr: Long): Int
     private external fun close(modelPtr: Long)
     private external fun startCompletion(modelPtr: Long, prompt: String)
+    private external fun startCompletionWithMedia(modelPtr: Long, prompt: String, mediaPaths: Array<String>, mediaLabels: Array<String>)
     private external fun completionLoop(modelPtr: Long): String
     private external fun stopCompletion(modelPtr: Long)
     private external fun benchModel(modelPtr: Long, pp: Int, tg: Int, pl: Int, nr: Int): String

@@ -1,5 +1,6 @@
 package com.jegly.offlineLLM.data.local.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -24,5 +25,6 @@ data class Message(
     val role: String, // "user" | "assistant"
     val content: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val tokenCount: Int = 0
+    val tokenCount: Int = 0,
+    @ColumnInfo(defaultValue = "'[]'") val attachmentsJson: String = "[]"
 )

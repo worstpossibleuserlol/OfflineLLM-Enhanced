@@ -1,6 +1,10 @@
 package com.jegly.offlineLLM.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +61,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
@@ -99,9 +105,27 @@ fun ChatScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val attachmentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> viewModel.addAttachments(uris) }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) viewModel.startVoiceInput()
+        else scope.launch { snackbarHostState.showSnackbar("Microphone permission is required for on-device voice input.") }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.initialize()
+    }
+
+    LaunchedEffect(uiState.transcribedText) {
+        val recognized = uiState.transcribedText
+        if (recognized.isNotBlank()) {
+            inputText = listOf(inputText, recognized).filter { it.isNotBlank() }.joinToString(" ")
+            viewModel.clearTranscribedText()
+        }
     }
 
     val isAtBottom by remember {
@@ -362,6 +386,24 @@ fun ChatScreen(
                     }
                 }
 
+                if (uiState.pendingAttachments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Attached: " + uiState.pendingAttachments.joinToString { it.displayName },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(onClick = { viewModel.clearPendingAttachments() }) {
+                            Text("Clear")
+                        }
+                    }
+                }
                 HorizontalDivider()
                 InputBar(
                     value = inputText,
@@ -373,6 +415,17 @@ fun ChatScreen(
                     onStop = { viewModel.stopGeneration() },
                     isGenerating = uiState.isGenerating,
                     enabled = uiState.modelState is ModelManager.ModelState.Ready,
+                    onAttach = { attachmentPicker.launch(arrayOf("*/*")) },
+                    onVoice = {
+                        if (uiState.isListening) viewModel.stopVoiceInput()
+                        else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            viewModel.startVoiceInput()
+                        } else {
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    isListening = uiState.isListening,
+                    hasAttachments = uiState.pendingAttachments.isNotEmpty(),
                 )
             }
         }

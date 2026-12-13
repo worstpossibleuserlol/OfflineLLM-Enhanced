@@ -85,6 +85,8 @@ android {
                 // common drags in HTTP/download code and is no longer needed —
                 // the JNI wrapper uses the llama.h C API directly.
                 arguments += "-DLLAMA_BUILD_COMMON=OFF"
+                // Build llama.cpp mtmd for on-device image/audio prompt encoding.
+                arguments += "-DLLAMA_BUILD_MTMD=ON"
                 // Vulkan GPU backend (opt-in at runtime via Settings; devices without
                 // Vulkan 1.2 fail registration gracefully and stay CPU-only).
                 arguments += "-DGGML_VULKAN=ON"

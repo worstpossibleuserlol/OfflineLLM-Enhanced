@@ -26,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileOpen
@@ -55,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +86,12 @@ import com.jegly.offlineLLM.ui.theme.catppuccinAccentColor
 import com.jegly.offlineLLM.ui.theme.catppuccinFlavorFromKey
 import com.jegly.offlineLLM.ui.theme.draculaAccentColor
 import com.jegly.offlineLLM.utils.FileUtils
+import com.jegly.offlineLLM.utils.DeviceRuntimeInspector
+import com.jegly.offlineLLM.utils.DeviceRuntimeReport
+import com.jegly.offlineLLM.utils.GenerationHistory
+import com.jegly.offlineLLM.utils.GenerationSample
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,10 +103,25 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var runtimeReport by remember { mutableStateOf<DeviceRuntimeReport?>(null) }
+    var recentBenchmarks by remember { mutableStateOf<List<GenerationSample>>(emptyList()) }
+
+    LaunchedEffect(uiState.backendInfo) {
+        val snapshot = withContext(Dispatchers.IO) {
+            DeviceRuntimeInspector.inspect(context.applicationContext, uiState.backendInfo) to
+                GenerationHistory(context.applicationContext).getRecent(5).reversed()
+        }
+        runtimeReport = snapshot.first
+        recentBenchmarks = snapshot.second
+    }
 
     val importModelLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importModel(it) } }
+
+    val importProjectorLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importMultimodalProjector(it) } }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -351,6 +375,30 @@ fun SettingsScreen(
                 Text("Import GGUF Model")
             }
 
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Vision / Audio Projector (.mmproj)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        uiState.multimodalProjectorPath.takeIf { it.isNotBlank() }?.substringAfter('/') ?: "No projector selected",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Import the matching mmproj GGUF for a compatible vision/audio model. Reload the model after changing the projector.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { importProjectorLauncher.launch(arrayOf("application/octet-stream", "application/*", "*/*")) }) {
+                            Text("Import Projector")
+                        }
+                        if (uiState.multimodalProjectorPath.isNotBlank()) {
+                            TextButton(onClick = { viewModel.clearMultimodalProjector() }) { Text("Clear") }
+                        }
+                    }
+                }
+            }
+
             HorizontalDivider()
 
             // === PERFORMANCE ===
@@ -455,6 +503,40 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            runtimeReport?.let { report ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Device diagnostics", style = MaterialTheme.typography.titleSmall)
+                        Text("SoC: ${report.soc}")
+                        Text("RAM: ${FileUtils.formatFileSize(report.availableRamBytes)} available / ${FileUtils.formatFileSize(report.totalRamBytes)} total")
+                        Text("Vulkan: ${if (report.vulkanSupported) "detected" else "not detected"}${report.vulkanVersion?.let { " (version $it)" } ?: ""}")
+                        Text("Backend: ${report.gpuBackend}")
+                        Text("Thermal state: ${report.thermalStatus}")
+                        Text(report.recommendation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (recentBenchmarks.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text("Recent inference runs", style = MaterialTheme.typography.titleSmall)
+                            recentBenchmarks.forEach { sample ->
+                                Text(
+                                    "${"%.2f".format(sample.tokensPerSecond)} tokens/s · ${sample.durationSeconds}s · context ${sample.contextUsed}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "${sample.modelId} · ${sample.backend}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Text("Benchmark history will appear after this app completes a generation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
 
             HorizontalDivider()
@@ -652,6 +734,125 @@ fun SettingsScreen(
             if (uiState.systemPromptKey == "custom") {
                 OutlinedTextField(value = customPrompt, onValueChange = { customPrompt = it; viewModel.setCustomSystemPrompt(it) }, label = { Text("Custom System Prompt") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
             }
+
+            // === ASSISTANT PROFILES ===
+            SectionHeader("Assistant Profiles")
+            Text(
+                "Save reusable names and system prompts. New chats use the selected profile; existing chats keep the profile they were created with.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            var showAssistantProfileDialog by remember { mutableStateOf(false) }
+            var editingAssistantProfileId by remember { mutableStateOf<String?>(null) }
+            var assistantProfileName by rememberSaveable { mutableStateOf("") }
+            var assistantProfilePrompt by rememberSaveable { mutableStateOf("") }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Use system prompt preset")
+                TextButton(onClick = { viewModel.clearAssistantProfileSelection() }) {
+                    Text("Clear profile")
+                }
+            }
+            uiState.assistantProfiles.forEach { profile ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (uiState.activeAssistantProfileId == profile.id)
+                            MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = uiState.activeAssistantProfileId == profile.id,
+                            onClick = { viewModel.activateAssistantProfile(profile.id) }
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f).clickable {
+                                viewModel.activateAssistantProfile(profile.id)
+                            }
+                        ) {
+                            Text(profile.name, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                profile.systemPrompt,
+                                maxLines = 2,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            editingAssistantProfileId = profile.id
+                            assistantProfileName = profile.name
+                            assistantProfilePrompt = profile.systemPrompt
+                            showAssistantProfileDialog = true
+                        }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit assistant profile")
+                        }
+                        IconButton(onClick = { viewModel.deleteAssistantProfile(profile.id) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Delete assistant profile")
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    editingAssistantProfileId = null
+                    assistantProfileName = ""
+                    assistantProfilePrompt = ""
+                    showAssistantProfileDialog = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                Text("Create assistant profile")
+            }
+            if (showAssistantProfileDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAssistantProfileDialog = false },
+                    title = { Text(if (editingAssistantProfileId == null) "New assistant profile" else "Edit assistant profile") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = assistantProfileName,
+                                onValueChange = { assistantProfileName = it },
+                                label = { Text("Name") },
+                                singleLine = true,
+                            )
+                            OutlinedTextField(
+                                value = assistantProfilePrompt,
+                                onValueChange = { assistantProfilePrompt = it },
+                                label = { Text("System prompt") },
+                                minLines = 4,
+                                maxLines = 8,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = assistantProfileName.isNotBlank() && assistantProfilePrompt.isNotBlank(),
+                            onClick = {
+                                viewModel.saveAssistantProfile(
+                                    assistantProfileName,
+                                    assistantProfilePrompt,
+                                    editingAssistantProfileId
+                                )
+                                showAssistantProfileDialog = false
+                            }
+                        ) { Text("Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showAssistantProfileDialog = false }) { Text("Cancel") }
+                    }
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -663,6 +864,30 @@ fun SettingsScreen(
                 }
                 Switch(checked = uiState.mathLatexHints, onCheckedChange = { viewModel.setMathLatexHints(it) })
             }
+
+
+            // === VOICE OUTPUT ===
+            SectionHeader("Voice Output")
+            var speechRateValue by remember { mutableFloatStateOf(uiState.ttsSpeechRate) }
+            ParamSlider(
+                label = "Speech Rate: ${"%.2f".format(speechRateValue)}×",
+                description = "Controls the Android text-to-speech engine's speaking speed.",
+                value = speechRateValue,
+                onValueChange = { speechRateValue = it },
+                onValueChangeFinished = { viewModel.setTtsSpeechRate(speechRateValue) },
+                valueRange = 0.5f..2.0f,
+                steps = 14,
+            )
+            var pitchValue by remember { mutableFloatStateOf(uiState.ttsPitch) }
+            ParamSlider(
+                label = "Voice Pitch: ${"%.2f".format(pitchValue)}×",
+                description = "Controls pitch for read-aloud responses. Available voices and languages depend on the installed Android TTS engine.",
+                value = pitchValue,
+                onValueChange = { pitchValue = it },
+                onValueChangeFinished = { viewModel.setTtsPitch(pitchValue) },
+                valueRange = 0.5f..2.0f,
+                steps = 14,
+            )
 
             HorizontalDivider()
 

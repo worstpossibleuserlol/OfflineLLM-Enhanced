@@ -3,6 +3,7 @@
 
 #include "llama.h"
 #include "ggml.h"
+#include "mtmd.h"
 #include <string>
 #include <vector>
 
@@ -11,11 +12,15 @@ public:
     void loadModel(const char *model_path, float minP, float temperature, float topP, int topK,
                    float repeatPenalty, bool storeChats, long contextSize, const char *chatTemplate,
                    int nThreads, bool useMmap, bool useMlock, int nGpuLayers = 0,
-                   int nThreadsBatch = -1, bool kvCacheQ8 = false);
+                   int nThreadsBatch = -1, bool kvCacheQ8 = false,
+                   const char *mmprojPath = "");
     void addChatMessage(const char *message, const char *role);
     float getResponseGenerationTime() const;
     int getContextSizeUsed() const;
     void startCompletion(const char *query);
+    void startCompletionWithMedia(const char *query,
+                                  const std::vector<std::string> &mediaPaths,
+                                  const std::vector<std::string> &mediaLabels);
     std::string completionLoop();
     void stopCompletion();
     std::string benchModel(int pp, int tg, int pl, int nr);
@@ -25,6 +30,8 @@ private:
     llama_model *_model = nullptr;
     llama_context *_ctx = nullptr;
     llama_sampler *_sampler = nullptr;
+    mtmd_context *_mtmd = nullptr;
+    bool _promptAlreadyEvaluated = false;
     llama_batch _batch = {};
     llama_token _currToken;
 

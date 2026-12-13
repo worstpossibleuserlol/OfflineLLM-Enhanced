@@ -41,6 +41,14 @@ class TtsHelper(private val context: Context) {
         }
     }
 
+    fun setSpeechRate(rate: Float) {
+        tts?.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
+    }
+
+    fun setPitch(pitch: Float) {
+        tts?.setPitch(pitch.coerceIn(0.5f, 2.0f))
+    }
+
     fun speak(text: String, onDone: () -> Unit = {}) {
         onDoneCallback = onDone
 

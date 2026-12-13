@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstring>
 #include <string>
+#include <vector>
 
 // Loads the ggml backend plugins (libggml-cpu-android_*.so variants + libggml-vulkan.so)
 // from the app's nativeLibraryDir. ggml scores each CPU variant against the device's
@@ -144,19 +145,22 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_loadModel(JNIEnv* env, jobject thiz, jst
                                             jfloat temperature, jfloat topP, jint topK, jfloat repeatPenalty,
                                             jboolean storeChats, jlong contextSize,
                                             jstring chatTemplate, jint nThreads, jboolean useMmap, jboolean useMlock,
-                                            jint nGpuLayers, jint nThreadsBatch, jboolean kvCacheQ8) {
+                                            jint nGpuLayers, jint nThreadsBatch, jboolean kvCacheQ8,
+                                            jstring mmprojPath) {
     jboolean    isCopy           = true;
     const char* modelPathCstr    = env->GetStringUTFChars(modelPath, &isCopy);
     auto*       llmInference     = new LLMInference();
     const char* chatTemplateCstr = env->GetStringUTFChars(chatTemplate, &isCopy);
+    const char* mmprojPathCstr = env->GetStringUTFChars(mmprojPath, &isCopy);
 
     try {
         llmInference->loadModel(modelPathCstr, minP, temperature, topP, topK, repeatPenalty,
                                 storeChats, contextSize, chatTemplateCstr, nThreads, useMmap, useMlock,
-                                nGpuLayers, nThreadsBatch, kvCacheQ8);
+                                nGpuLayers, nThreadsBatch, kvCacheQ8, mmprojPathCstr);
     } catch (std::exception& error) {
         env->ReleaseStringUTFChars(modelPath, modelPathCstr);
         env->ReleaseStringUTFChars(chatTemplate, chatTemplateCstr);
+        env->ReleaseStringUTFChars(mmprojPath, mmprojPathCstr);
         delete llmInference;
         env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), error.what());
         return 0;
@@ -164,6 +168,7 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_loadModel(JNIEnv* env, jobject thiz, jst
 
     env->ReleaseStringUTFChars(modelPath, modelPathCstr);
     env->ReleaseStringUTFChars(chatTemplate, chatTemplateCstr);
+    env->ReleaseStringUTFChars(mmprojPath, mmprojPathCstr);
     return reinterpret_cast<jlong>(llmInference);
 }
 
@@ -210,6 +215,50 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_startCompletion(JNIEnv* env, jobject thi
         return;
     }
     env->ReleaseStringUTFChars(prompt, promptCstr);
+}
+
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_jegly_offlineLLM_smollm_SmolLM_startCompletionWithMedia(
+        JNIEnv* env, jobject thiz, jlong modelPtr, jstring prompt,
+        jobjectArray mediaPaths, jobjectArray mediaLabels) {
+    auto* llmInference = reinterpret_cast<LLMInference*>(modelPtr);
+    const char* promptChars = env->GetStringUTFChars(prompt, nullptr);
+    const jsize pathCount = env->GetArrayLength(mediaPaths);
+    const jsize labelCount = env->GetArrayLength(mediaLabels);
+
+    if (pathCount != labelCount || pathCount < 1 || pathCount > 16) {
+        env->ReleaseStringUTFChars(prompt, promptChars);
+        env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                      "Media paths and labels must match (1 to 16 items).");
+        return;
+    }
+
+    std::vector<std::string> paths;
+    std::vector<std::string> labels;
+    paths.reserve(pathCount);
+    labels.reserve(labelCount);
+    for (jsize index = 0; index < pathCount; ++index) {
+        auto pathString = static_cast<jstring>(env->GetObjectArrayElement(mediaPaths, index));
+        auto labelString = static_cast<jstring>(env->GetObjectArrayElement(mediaLabels, index));
+        const char* pathChars = env->GetStringUTFChars(pathString, nullptr);
+        const char* labelChars = env->GetStringUTFChars(labelString, nullptr);
+        paths.emplace_back(pathChars ? pathChars : "");
+        labels.emplace_back(labelChars ? labelChars : "Attached media");
+        if (pathChars) env->ReleaseStringUTFChars(pathString, pathChars);
+        if (labelChars) env->ReleaseStringUTFChars(labelString, labelChars);
+        env->DeleteLocalRef(pathString);
+        env->DeleteLocalRef(labelString);
+    }
+
+    try {
+        llmInference->startCompletionWithMedia(promptChars, paths, labels);
+    } catch (const std::exception& error) {
+        env->ReleaseStringUTFChars(prompt, promptChars);
+        env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), error.what());
+        return;
+    }
+    env->ReleaseStringUTFChars(prompt, promptChars);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
