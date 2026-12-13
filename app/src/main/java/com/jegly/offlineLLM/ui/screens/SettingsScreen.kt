@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +84,12 @@ import com.jegly.offlineLLM.ui.theme.catppuccinAccentColor
 import com.jegly.offlineLLM.ui.theme.catppuccinFlavorFromKey
 import com.jegly.offlineLLM.ui.theme.draculaAccentColor
 import com.jegly.offlineLLM.utils.FileUtils
+import com.jegly.offlineLLM.utils.DeviceRuntimeInspector
+import com.jegly.offlineLLM.utils.DeviceRuntimeReport
+import com.jegly.offlineLLM.utils.GenerationHistory
+import com.jegly.offlineLLM.utils.GenerationSample
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,6 +101,17 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var runtimeReport by remember { mutableStateOf<DeviceRuntimeReport?>(null) }
+    var recentBenchmarks by remember { mutableStateOf<List<GenerationSample>>(emptyList()) }
+
+    LaunchedEffect(uiState.backendInfo) {
+        val snapshot = withContext(Dispatchers.IO) {
+            DeviceRuntimeInspector.inspect(context.applicationContext, uiState.backendInfo) to
+                GenerationHistory(context.applicationContext).getRecent(5).reversed()
+        }
+        runtimeReport = snapshot.first
+        recentBenchmarks = snapshot.second
+    }
 
     val importModelLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -455,6 +473,40 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            runtimeReport?.let { report ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Device diagnostics", style = MaterialTheme.typography.titleSmall)
+                        Text("SoC: ${report.soc}")
+                        Text("RAM: ${FileUtils.formatFileSize(report.availableRamBytes)} available / ${FileUtils.formatFileSize(report.totalRamBytes)} total")
+                        Text("Vulkan: ${if (report.vulkanSupported) "detected" else "not detected"}${report.vulkanVersion?.let { " (version $it)" } ?: ""}")
+                        Text("Backend: ${report.gpuBackend}")
+                        Text("Thermal state: ${report.thermalStatus}")
+                        Text(report.recommendation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (recentBenchmarks.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text("Recent inference runs", style = MaterialTheme.typography.titleSmall)
+                            recentBenchmarks.forEach { sample ->
+                                Text(
+                                    "${"%.2f".format(sample.tokensPerSecond)} tokens/s · ${sample.durationSeconds}s · context ${sample.contextUsed}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "${sample.modelId} · ${sample.backend}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Text("Benchmark history will appear after this app completes a generation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
 
             HorizontalDivider()
