@@ -1,0 +1,52 @@
+name: Feature request
+description: Propose a useful offline-first improvement.
+title: "[Feature]: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What task is currently difficult or impossible?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: Describe the user flow and expected result.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Model management
+        - llama.cpp / inference
+        - Mali / Adreno / hardware
+        - Attachments / files
+        - Documents / retrieval
+        - Images / video / audio
+        - Voice
+        - Assistants / chat
+        - Security / privacy
+        - Accessibility / appearance
+        - Developer tooling
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: offline
+    attributes:
+      label: Offline and privacy considerations
+      description: Can this run locally? Does it require new permissions, data access or network access?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List observable behaviour and tests that would prove it works.
+    validations:
+      required: true

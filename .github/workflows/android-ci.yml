@@ -16,7 +16,7 @@ jobs:
   android-build:
     name: Android unit tests and debug APK build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Check out source and native submodules
         uses: actions/checkout@v4
@@ -30,16 +30,66 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install pinned Android native toolchain
+      - name: Install Android SDK and native toolchain
+        shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "ndk;27.2.12479018" "cmake;3.22.1"
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          if [[ ! -x "$sdkmanager" ]]; then
+            echo "sdkmanager was not found under ANDROID_HOME=$ANDROID_HOME" >&2
+            exit 1
+          fi
+
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;37.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Install Vulkan build headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          newest() {
+            git ls-remote --tags --refs "$1" "$2" |
+              sed 's#.*refs/tags/##' |
+              sort -V |
+              tail -n 1
+          }
+
+          vulkan_tag="$(newest https://github.com/KhronosGroup/Vulkan-Headers.git 'v1.*')"
+          spirv_tag="$(newest https://github.com/KhronosGroup/SPIRV-Headers.git 'vulkan-sdk-*')"
+          test -n "$vulkan_tag"
+          test -n "$spirv_tag"
+
+          git clone --quiet --depth 1 --branch "$vulkan_tag" \
+            https://github.com/KhronosGroup/Vulkan-Headers.git
+          git clone --quiet --depth 1 --branch "$spirv_tag" \
+            https://github.com/KhronosGroup/SPIRV-Headers.git
+
+          cmake -S SPIRV-Headers -B SPIRV-Headers/build \
+            -DCMAKE_INSTALL_PREFIX=SPIRV-Headers/install
+          cmake --install SPIRV-Headers/build
+
+          echo "Vulkan-Headers: $vulkan_tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "SPIRV-Headers: $spirv_tag" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Android unit tests and assemble debug APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offlinellm-enhanced-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

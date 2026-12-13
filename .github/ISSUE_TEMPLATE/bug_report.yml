@@ -1,0 +1,76 @@
+name: Bug report
+description: Report a reproducible problem in OfflineLLM Enhanced.
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing reports first. Remove private chat content, model files, credentials and personal data from logs.
+  - type: input
+    id: commit
+    attributes:
+      label: Commit SHA or branch
+      description: Which exact source revision are you running?
+      placeholder: feature branch commit SHA
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and SoC
+      placeholder: Phone model, SoC and GPU
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: Android version and security patch
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options:
+        - CPU
+        - Vulkan
+        - Not sure
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: model
+    attributes:
+      label: Model and settings
+      description: Include model name, quantization, context length, GPU layers and projector pair if relevant.
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open...\n2. Import...\n3. Tap..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Redact usernames, tokens, conversation text and device identifiers.
+      render: text
+    validations:
+      required: false
