@@ -22,6 +22,8 @@ import com.jegly.offlineLLM.utils.StoredAttachment
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import com.jegly.offlineLLM.utils.OfflineSpeechInput
 import com.jegly.offlineLLM.utils.GenerationHistory
+import com.jegly.offlineLLM.utils.MediaInputPreparer
+import com.jegly.offlineLLM.utils.PreparedMedia
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +78,7 @@ class ChatViewModel @Inject constructor(
     private val attachmentStore = LocalAttachmentStore(application)
     private val knowledgeBase = LocalKnowledgeBase(application)
     private val generationHistory = GenerationHistory(application)
+    private val mediaInputPreparer = MediaInputPreparer(application.cacheDir)
     private val speechInput = OfflineSpeechInput(
         application,
         onResult = { recognized -> _uiState.update { it.copy(transcribedText = recognized, isListening = false) } },
@@ -268,6 +271,10 @@ class ChatViewModel @Inject constructor(
                 }
             }
             val retrievedChunks = if (sanitized.isNotBlank()) knowledgeBase.search(sanitized, limit = 5) else emptyList()
+            val hasMediaAttachments = attachments.any { it.kind in setOf("image", "video", "audio") }
+            val preparedMedia = if (hasMediaAttachments && settingsRepository.multimodalProjectorPath.isNotBlank()) {
+                mediaInputPreparer.prepare(attachments, attachmentStore)
+            } else PreparedMedia(emptyList(), emptyList())
             val modelPrompt = buildString {
                 append(sanitized.ifBlank { "Please review the attached files and tell me what can be processed." })
                 if (retrievedChunks.isNotEmpty()) {
@@ -282,9 +289,14 @@ class ChatViewModel @Inject constructor(
                         append("\n")
                     }
                 }
-                val visual = attachments.filter { it.kind == "image" || it.kind == "video" }
-                if (visual.isNotEmpty()) {
-                    append("\n\nIMPORTANT CAPABILITY LIMITATION: These image/video files are stored locally, but this build's llama.cpp JNI interface is text-only and has not inspected their pixels, frames, or audio. Do not describe their visual contents or claim to have watched them. Explain that multimodal model support is not yet connected.")
+                if (hasMediaAttachments && preparedMedia.inputs.isEmpty()) {
+                    append("\n\nIMPORTANT CAPABILITY LIMITATION: Media files are stored locally but were not passed to the model. Import a matching .mmproj GGUF in Settings and reload the model before asking about their contents. Do not describe media contents.")
+                } else if (preparedMedia.inputs.isNotEmpty()) {
+                    append("\n\nThe attached image/video keyframes/audio files are included as multimodal inputs. Base descriptions only on content actually encoded by the selected projector.")
+                }
+                if (preparedMedia.warnings.isNotEmpty()) {
+                    append("\n\nAttachment processing notes: ")
+                    append(preparedMedia.warnings.joinToString(" "))
                 }
                 val unparsed = attachments.filter { it.kind == "document" && !it.isTextIndexed }
                 if (unparsed.isNotEmpty()) {
@@ -322,6 +334,7 @@ class ChatViewModel @Inject constructor(
             // layer feeds only the new turn incrementally into the KV cache.
             inferenceEngine.generateResponse(
                 query = modelPrompt,
+                mediaInputs = preparedMedia.inputs,
                 onToken = { partial ->
                     _uiState.update { it.copy(partialResponse = partial) }
                 },
