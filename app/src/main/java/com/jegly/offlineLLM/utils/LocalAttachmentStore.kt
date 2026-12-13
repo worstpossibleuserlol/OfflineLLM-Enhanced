@@ -93,7 +93,10 @@ class LocalAttachmentStore(private val context: Context) {
             mime.startsWith("image/") || lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp") || lower.endsWith(".gif") -> "image"
             mime.startsWith("video/") || lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov") -> "video"
             mime.startsWith("audio/") || lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".m4a") || lower.endsWith(".ogg") -> "audio"
-            mime.startsWith("text/") || DocumentTextExtractor.supports(name) || lower.endsWith(".json") || lower.endsWith(".xml") -> "document"
+            mime.startsWith("text/") || DocumentTextExtractor.supports(name) ||
+                lower.endsWith(".json") || lower.endsWith(".xml") || lower.endsWith(".pdf") ||
+                lower.endsWith(".docx") || lower.endsWith(".doc") || lower.endsWith(".xlsx") ||
+                lower.endsWith(".xls") || lower.endsWith(".pptx") || lower.endsWith(".ppt") -> "document"
             else -> "file"
         }
     }

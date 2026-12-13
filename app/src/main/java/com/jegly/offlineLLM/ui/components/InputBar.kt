@@ -40,6 +40,7 @@ fun InputBar(
     onAttach: () -> Unit,
     onVoice: () -> Unit,
     isListening: Boolean = false,
+    hasAttachments: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -48,7 +49,7 @@ fun InputBar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        IconButton(onClick = onAttach, enabled = enabled && !isGenerating, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = onAttach, enabled = !isGenerating, modifier = Modifier.size(44.dp)) {
             Icon(Icons.Filled.AttachFile, contentDescription = "Attach files")
         }
         IconButton(onClick = onVoice, enabled = !isGenerating, modifier = Modifier.size(44.dp)) {
@@ -103,7 +104,7 @@ fun InputBar(
                 FilledIconButton(
                     onClick = onSend,
                     modifier = Modifier.size(48.dp),
-                    enabled = value.isNotBlank() && enabled,
+                    enabled = (value.isNotBlank() || hasAttachments) && enabled,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,

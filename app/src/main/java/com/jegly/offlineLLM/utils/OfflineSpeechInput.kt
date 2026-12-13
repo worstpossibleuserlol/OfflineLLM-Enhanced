@@ -47,6 +47,6 @@ class OfflineSpeechInput(context: Context, private val onResult: (String) -> Uni
             onError("Could not start offline speech recognition: ${e.message ?: "unknown error"}"); false
         }
     }
-    fun stop() { runCatching { recognizer?.stopListening() }; runCatching { recognizer?.cancel() } }
+    fun stop() { runCatching { recognizer?.stopListening() } }
     fun destroy() { runCatching { recognizer?.destroy() }; recognizer = null }
 }

@@ -417,6 +417,7 @@ fun ChatScreen(
                         }
                     },
                     isListening = uiState.isListening,
+                    hasAttachments = uiState.pendingAttachments.isNotEmpty(),
                 )
             }
         }
