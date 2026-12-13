@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.ModelManager
+import com.jegly.offlineLLM.ai.AssistantProfile
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
 import com.jegly.offlineLLM.data.repository.ChatRepository
 import com.jegly.offlineLLM.data.repository.ExportData
@@ -63,6 +64,8 @@ data class SettingsUiState(
     val gpuDeviceName: String = "",
     val backendInfo: String = "",
     val isImportingModel: Boolean = false,
+    val assistantProfiles: List<AssistantProfile> = emptyList(),
+    val activeAssistantProfileId: String = "",
 )
 
 @HiltViewModel
@@ -133,6 +136,8 @@ class SettingsViewModel @Inject constructor(
             useMlock = settingsRepository.useMlock,
             kvCacheQ8 = settingsRepository.kvCacheQ8,
             numThreads = settingsRepository.numThreads,
+            assistantProfiles = settingsRepository.assistantProfiles,
+            activeAssistantProfileId = settingsRepository.activeAssistantProfileId,
         )
     }
 
@@ -204,6 +209,44 @@ class SettingsViewModel @Inject constructor(
     fun setCustomSystemPrompt(value: String) {
         settingsRepository.customSystemPrompt = value
         _uiState.update { it.copy(customSystemPrompt = value) }
+    }
+
+
+    fun saveAssistantProfile(name: String, systemPrompt: String, editingId: String? = null) {
+        val cleanName = name.trim().take(60)
+        val cleanPrompt = systemPrompt.trim().take(12000)
+        if (cleanName.isBlank() || cleanPrompt.isBlank()) return
+
+        val current = settingsRepository.assistantProfiles
+        val existing = editingId?.let { id -> current.find { it.id == id } }
+        val saved = existing?.copy(
+            name = cleanName,
+            systemPrompt = cleanPrompt,
+            updatedAt = System.currentTimeMillis()
+        ) ?: AssistantProfile(name = cleanName, systemPrompt = cleanPrompt)
+        val updated = if (existing == null) current + saved else current.map { if (it.id == saved.id) saved else it }
+        settingsRepository.assistantProfiles = updated
+        settingsRepository.activeAssistantProfileId = saved.id
+        _uiState.update { it.copy(assistantProfiles = updated, activeAssistantProfileId = saved.id) }
+    }
+
+    fun activateAssistantProfile(id: String) {
+        if (settingsRepository.assistantProfiles.none { it.id == id }) return
+        settingsRepository.activeAssistantProfileId = id
+        _uiState.update { it.copy(activeAssistantProfileId = id) }
+    }
+
+    fun clearAssistantProfileSelection() {
+        settingsRepository.activeAssistantProfileId = ""
+        _uiState.update { it.copy(activeAssistantProfileId = "") }
+    }
+
+    fun deleteAssistantProfile(id: String) {
+        val updated = settingsRepository.assistantProfiles.filterNot { it.id == id }
+        settingsRepository.assistantProfiles = updated
+        val activeId = if (settingsRepository.activeAssistantProfileId == id) "" else settingsRepository.activeAssistantProfileId
+        settingsRepository.activeAssistantProfileId = activeId
+        _uiState.update { it.copy(assistantProfiles = updated, activeAssistantProfileId = activeId) }
     }
 
     fun setTheme(mode: ThemeMode) {

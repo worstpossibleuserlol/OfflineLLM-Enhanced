@@ -161,7 +161,9 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             // Load or create default conversation
             val existing = chatRepository.getMostRecentConversation()
-            val conversation = existing ?: chatRepository.createConversation()
+            val conversation = existing ?: chatRepository.createConversation(
+                systemPromptKey = newConversationSystemPromptKey()
+            )
             _uiState.update { it.copy(currentConversation = conversation) }
 
             // Load model
@@ -176,12 +178,19 @@ class ChatViewModel @Inject constructor(
         val modelId = settingsRepository.activeModelId
         if (modelId == -1L) return
 
-        val systemPrompt = SystemPrompts.getPrompt(
+        val profileId = conversation.systemPromptKey
+            .takeIf { it.startsWith("profile:") }
+            ?.removePrefix("profile:")
+        val profilePrompt = profileId?.let { id ->
+            settingsRepository.assistantProfiles.firstOrNull { it.id == id }?.systemPrompt
+        }
+        val baseSystemPrompt = profilePrompt ?: SystemPrompts.getPrompt(
             settingsRepository.systemPromptKey,
             settingsRepository.customSystemPrompt,
             settingsRepository.translatorFrom,
             settingsRepository.translatorTo,
-        ).let {
+        )
+        val systemPrompt = baseSystemPrompt.let {
             if (settingsRepository.mathLatexHints)
                 "$it\nFor mathematical expressions, always use \$...\$ for inline math and \$\$...\$\$ for block math."
             else it
@@ -202,6 +211,13 @@ class ChatViewModel @Inject constructor(
         )
     }
 
+
+    private fun newConversationSystemPromptKey(): String {
+        val activeProfileId = settingsRepository.activeAssistantProfileId
+        return if (activeProfileId.isNotBlank() &&
+            settingsRepository.assistantProfiles.any { it.id == activeProfileId }
+        ) "profile:$activeProfileId" else settingsRepository.systemPromptKey
+    }
 
     fun addAttachments(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -378,7 +394,8 @@ class ChatViewModel @Inject constructor(
             _uiState.update { it.copy(contextUsed = 0) }
 
             val conversation = chatRepository.createConversation(
-                title = "Chat ${chatRepository.getConversationCount() + 1}"
+                title = "Chat ${chatRepository.getConversationCount() + 1}",
+                systemPromptKey = newConversationSystemPromptKey()
             )
             _uiState.update {
                 it.copy(

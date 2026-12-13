@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.jegly.offlineLLM.ai.AssistantProfile
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,6 +48,8 @@ class SettingsRepository @Inject constructor(
         const val KEY_SENSITIVE_DATA_ACCESSIBILITY = "sensitive_data_accessibility"
         const val KEY_AUTO_LOCK_ON_BACKGROUND = "auto_lock_on_background"
         const val KEY_ACTIVE_MODEL_ID = "active_model_id"
+        const val KEY_ASSISTANT_PROFILES = "assistant_profiles"
+        const val KEY_ACTIVE_ASSISTANT_PROFILE_ID = "active_assistant_profile_id"
         const val KEY_SYSTEM_PROMPT_KEY = "system_prompt_key"
         const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
@@ -114,6 +120,31 @@ class SettingsRepository @Inject constructor(
             fallbackKey to "TEE"
         }
     }
+
+
+    /**
+     * Assistant profiles are stored in EncryptedSharedPreferences alongside the
+     * rest of the user's private model settings.
+     */
+    var assistantProfiles: List<AssistantProfile>
+        get() {
+            val serialized = prefs.getString(KEY_ASSISTANT_PROFILES, null) ?: return emptyList()
+            return runCatching {
+                Json { ignoreUnknownKeys = true }.decodeFromString<List<AssistantProfile>>(serialized)
+            }.getOrDefault(emptyList())
+        }
+        set(value) {
+            prefs.edit().putString(
+                KEY_ASSISTANT_PROFILES,
+                Json { encodeDefaults = true }.encodeToString(value)
+            ).apply()
+        }
+
+    var activeAssistantProfileId: String
+        get() = prefs.getString(KEY_ACTIVE_ASSISTANT_PROFILE_ID, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_ACTIVE_ASSISTANT_PROFILE_ID, value).apply()
+        }
 
     var temperature: Float
         get() = prefs.getFloat(KEY_TEMPERATURE, DEFAULT_TEMPERATURE)

@@ -26,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileOpen
@@ -704,6 +706,125 @@ fun SettingsScreen(
             if (uiState.systemPromptKey == "custom") {
                 OutlinedTextField(value = customPrompt, onValueChange = { customPrompt = it; viewModel.setCustomSystemPrompt(it) }, label = { Text("Custom System Prompt") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
             }
+
+            // === ASSISTANT PROFILES ===
+            SectionHeader("Assistant Profiles")
+            Text(
+                "Save reusable names and system prompts. New chats use the selected profile; existing chats keep the profile they were created with.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            var showAssistantProfileDialog by remember { mutableStateOf(false) }
+            var editingAssistantProfileId by remember { mutableStateOf<String?>(null) }
+            var assistantProfileName by rememberSaveable { mutableStateOf("") }
+            var assistantProfilePrompt by rememberSaveable { mutableStateOf("") }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Use system prompt preset")
+                TextButton(onClick = { viewModel.clearAssistantProfileSelection() }) {
+                    Text("Clear profile")
+                }
+            }
+            uiState.assistantProfiles.forEach { profile ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (uiState.activeAssistantProfileId == profile.id)
+                            MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = uiState.activeAssistantProfileId == profile.id,
+                            onClick = { viewModel.activateAssistantProfile(profile.id) }
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f).clickable {
+                                viewModel.activateAssistantProfile(profile.id)
+                            }
+                        ) {
+                            Text(profile.name, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                profile.systemPrompt,
+                                maxLines = 2,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            editingAssistantProfileId = profile.id
+                            assistantProfileName = profile.name
+                            assistantProfilePrompt = profile.systemPrompt
+                            showAssistantProfileDialog = true
+                        }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit assistant profile")
+                        }
+                        IconButton(onClick = { viewModel.deleteAssistantProfile(profile.id) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Delete assistant profile")
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    editingAssistantProfileId = null
+                    assistantProfileName = ""
+                    assistantProfilePrompt = ""
+                    showAssistantProfileDialog = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                Text("Create assistant profile")
+            }
+            if (showAssistantProfileDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAssistantProfileDialog = false },
+                    title = { Text(if (editingAssistantProfileId == null) "New assistant profile" else "Edit assistant profile") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = assistantProfileName,
+                                onValueChange = { assistantProfileName = it },
+                                label = { Text("Name") },
+                                singleLine = true,
+                            )
+                            OutlinedTextField(
+                                value = assistantProfilePrompt,
+                                onValueChange = { assistantProfilePrompt = it },
+                                label = { Text("System prompt") },
+                                minLines = 4,
+                                maxLines = 8,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = assistantProfileName.isNotBlank() && assistantProfilePrompt.isNotBlank(),
+                            onClick = {
+                                viewModel.saveAssistantProfile(
+                                    assistantProfileName,
+                                    assistantProfilePrompt,
+                                    editingAssistantProfileId
+                                )
+                                showAssistantProfileDialog = false
+                            }
+                        ) { Text("Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showAssistantProfileDialog = false }) { Text("Cancel") }
+                    }
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
