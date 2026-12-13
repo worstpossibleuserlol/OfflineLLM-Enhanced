@@ -119,6 +119,10 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importModel(it) } }
 
+    val importProjectorLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importMultimodalProjector(it) } }
+
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let { viewModel.exportChats(it) } }
@@ -369,6 +373,30 @@ fun SettingsScreen(
             Button(onClick = { importModelLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.FileOpen, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                 Text("Import GGUF Model")
+            }
+
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Vision / Audio Projector (.mmproj)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        uiState.multimodalProjectorPath.takeIf { it.isNotBlank() }?.substringAfter('/') ?: "No projector selected",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Import the matching mmproj GGUF for a compatible vision/audio model. Reload the model after changing the projector.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { importProjectorLauncher.launch(arrayOf("application/octet-stream", "application/*", "*/*")) }) {
+                            Text("Import Projector")
+                        }
+                        if (uiState.multimodalProjectorPath.isNotBlank()) {
+                            TextButton(onClick = { viewModel.clearMultimodalProjector() }) { Text("Clear") }
+                        }
+                    }
+                }
             }
 
             HorizontalDivider()

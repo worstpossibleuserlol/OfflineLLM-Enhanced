@@ -3,6 +3,7 @@ package com.jegly.offlineLLM.ui.screens
 import android.app.Application
 import android.net.Uri
 import android.widget.Toast
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.ModelManager
@@ -23,6 +24,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
     val models: List<ModelInfo> = emptyList(),
@@ -68,6 +73,7 @@ data class SettingsUiState(
     val activeAssistantProfileId: String = "",
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.0f,
+    val multimodalProjectorPath: String = "",
 )
 
 @HiltViewModel
@@ -142,6 +148,7 @@ class SettingsViewModel @Inject constructor(
             activeAssistantProfileId = settingsRepository.activeAssistantProfileId,
             ttsSpeechRate = settingsRepository.ttsSpeechRate,
             ttsPitch = settingsRepository.ttsPitch,
+            multimodalProjectorPath = settingsRepository.multimodalProjectorPath,
         )
     }
 
@@ -372,6 +379,65 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             modelManager.deleteModel(modelId)
         }
+    }
+
+
+    fun importMultimodalProjector(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = application.contentResolver
+            val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+            } ?: "mmproj.gguf"
+            if (!name.endsWith(".gguf", true) || !name.contains("mmproj", true)) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Select a matching mmproj GGUF sidecar.", Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
+            val directory = File(application.filesDir, "models/mmproj").apply { mkdirs() }
+            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(140)
+            val temp = File(directory, "$safe.part")
+            val destination = File(directory, safe)
+            try {
+                resolver.openInputStream(uri)?.use { input ->
+                    temp.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 8L * 1024L * 1024L * 1024L) throw IOException("Projector exceeds 8 GiB.")
+                            output.write(buffer, 0, count)
+                        }
+                        if (total < 8L) throw IOException("Projector is too small to be GGUF.")
+                    }
+                } ?: throw IOException("Could not read selected file.")
+                val isGguf = temp.inputStream().use { input ->
+                    val magic = ByteArray(4)
+                    input.read(magic) == 4 && magic.contentEquals(byteArrayOf(71,71,85,70).map { it.toByte() }.toByteArray())
+                }
+                if (!isGguf) throw IOException("Invalid GGUF magic.")
+                if (destination.exists() && !destination.delete()) throw IOException("Could not replace existing projector.")
+                if (!temp.renameTo(destination)) throw IOException("Could not finalise projector import.")
+                settingsRepository.multimodalProjectorPath = destination.absolutePath
+                _uiState.update { it.copy(multimodalProjectorPath = destination.absolutePath) }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Projector imported. Reload the model to activate it.", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                temp.delete()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Projector import failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun clearMultimodalProjector() {
+        settingsRepository.multimodalProjectorPath = ""
+        _uiState.update { it.copy(multimodalProjectorPath = "") }
     }
 
     fun importModel(uri: Uri) {
