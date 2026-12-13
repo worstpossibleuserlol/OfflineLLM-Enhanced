@@ -3,13 +3,23 @@ package com.jegly.offlineLLM.utils
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Xml
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import org.xmlpull.v1.XmlPullParser
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.StringReader
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
 
 @Serializable
 data class StoredAttachment(
@@ -24,8 +34,29 @@ data class StoredAttachment(
     val isTextIndexed: Boolean = false
 )
 
+private object PdfBoxRuntime {
+    private val initialized = AtomicBoolean(false)
+
+    fun initialize(context: Context) {
+        if (initialized.compareAndSet(false, true)) {
+            try {
+                PDFBoxResourceLoader.init(context.applicationContext)
+            } catch (e: Exception) {
+                initialized.set(false)
+                throw e
+            }
+        }
+    }
+}
+
 class LocalAttachmentStore(private val context: Context) {
-    companion object { private const val MAX_ATTACHMENT_BYTES = 200L * 1024L * 1024L }
+    companion object {
+        private const val MAX_ATTACHMENT_BYTES = 200L * 1024L * 1024L
+    }
+
+    init {
+        PdfBoxRuntime.initialize(context)
+    }
 
     suspend fun import(uri: Uri): StoredAttachment = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
@@ -56,13 +87,15 @@ class LocalAttachmentStore(private val context: Context) {
             destination.delete()
             throw e
         }
-        val textIndexed = kind == "document" && DocumentTextExtractor.extract(destination) != null
+
+        val extractedText = if (kind == "document") DocumentTextExtractor.extract(destination) else null
+        val textIndexed = !extractedText.isNullOrBlank()
         val details = when {
             kind == "image" -> "Stored locally. The current inference bridge is text-only and cannot inspect image pixels yet."
             kind == "video" -> "Stored locally. The current inference bridge cannot inspect video frames or audio yet."
             kind == "audio" -> "Stored locally. Audio-file transcription is not connected; microphone speech recognition is on-device."
-            kind == "document" && textIndexed -> "Stored locally and supported by the local text index."
-            kind == "document" -> "Stored locally; no text extractor is registered for this document format."
+            kind == "document" && textIndexed -> "Stored locally and text extracted for the local knowledge index."
+            kind == "document" -> "Stored locally; this document may be encrypted, malformed, scanned-only, too large or a legacy format."
             else -> "Stored locally; no content parser is registered for this file type."
         }
         StoredAttachment(
@@ -94,9 +127,8 @@ class LocalAttachmentStore(private val context: Context) {
             mime.startsWith("video/") || lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov") -> "video"
             mime.startsWith("audio/") || lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".m4a") || lower.endsWith(".ogg") -> "audio"
             mime.startsWith("text/") || DocumentTextExtractor.supports(name) ||
-                lower.endsWith(".json") || lower.endsWith(".xml") || lower.endsWith(".pdf") ||
-                lower.endsWith(".docx") || lower.endsWith(".doc") || lower.endsWith(".xlsx") ||
-                lower.endsWith(".xls") || lower.endsWith(".pptx") || lower.endsWith(".ppt") -> "document"
+                lower.endsWith(".json") || lower.endsWith(".xml") || lower.endsWith(".doc") ||
+                lower.endsWith(".xls") || lower.endsWith(".ppt") -> "document"
             else -> "file"
         }
     }
@@ -104,17 +136,232 @@ class LocalAttachmentStore(private val context: Context) {
 
 object DocumentTextExtractor {
     private const val MAX_TEXT_BYTES = 2L * 1024L * 1024L
-    private val supportedExtensions = setOf("txt","md","markdown","csv","tsv","json","xml","html","htm","kt","kts","java","py","js","ts","jsx","tsx","c","h","cpp","hpp","rs","go","yaml","yml","toml","ini","properties","gradle","sql","sh","bat","log")
-    fun supports(name: String) = name.substringAfterLast('.', "").lowercase() in supportedExtensions
+    private const val MAX_TEXT_CHARS = 1_000_000
+    private const val MAX_ZIP_ENTRIES = 4096
+    private const val MAX_XML_ENTRY_BYTES = 4 * 1024 * 1024
+    private const val MAX_TOTAL_XML_BYTES = 16 * 1024 * 1024
+    private const val MAX_OFFICE_SHEETS = 24
+    private const val MAX_PDF_BYTES = 40L * 1024L * 1024L
+    private const val MAX_PDF_PAGES = 80
+    private const val MAX_ARCHIVE_BYTES = 100L * 1024L * 1024L
+
+    private val plainTextExtensions = setOf(
+        "txt", "md", "markdown", "csv", "tsv", "json", "xml", "html", "htm",
+        "kt", "kts", "java", "py", "js", "ts", "jsx", "tsx", "c", "h", "cpp",
+        "hpp", "rs", "go", "yaml", "yml", "toml", "ini", "properties", "gradle",
+        "sql", "sh", "bat", "log"
+    )
+    private val officeExtensions = setOf("docx", "xlsx", "pptx")
+
+    fun supports(name: String): Boolean {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        return extension in plainTextExtensions || extension in officeExtensions || extension == "pdf"
+    }
+
     fun extract(file: File): String? {
-        if (!file.isFile || file.length() > MAX_TEXT_BYTES || !supports(file.name)) return null
-        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
-        return if (file.extension.lowercase() in setOf("html","htm")) {
+        if (!file.isFile) return null
+        val extension = file.extension.lowercase()
+        return runCatching {
+            when {
+                extension in plainTextExtensions -> extractPlainText(file)
+                extension == "pdf" -> extractPdf(file)
+                extension == "docx" -> extractDocx(file)
+                extension == "xlsx" -> extractXlsx(file)
+                extension == "pptx" -> extractPptx(file)
+                else -> null
+            }?.take(MAX_TEXT_CHARS)?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private fun extractPlainText(file: File): String? {
+        if (file.length() > MAX_TEXT_BYTES) return null
+        val raw = file.readText(Charsets.UTF_8)
+        return if (file.extension.lowercase() in setOf("html", "htm")) {
             raw.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
                 .replace(Regex("(?s)<[^>]+>"), " ")
                 .replace("&nbsp;", " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
         } else raw
+    }
+
+    private fun extractPdf(file: File): String? {
+        if (file.length() > MAX_PDF_BYTES) return null
+        PDDocument.load(file).use { document ->
+            val pageCount = minOf(document.numberOfPages, MAX_PDF_PAGES)
+            if (pageCount == 0) return null
+            val stripper = PDFTextStripper()
+            val output = StringBuilder()
+            for (page in 1..pageCount) {
+                stripper.startPage = page
+                stripper.endPage = page
+                val pageText = stripper.getText(document)
+                if (pageText.isNotBlank()) {
+                    output.append(pageText).append('\n')
+                    if (output.length >= MAX_TEXT_CHARS) break
+                }
+            }
+            return output.toString().take(MAX_TEXT_CHARS)
+        }
+    }
+
+    private fun extractDocx(file: File): String? = withZip(file) { zip ->
+        val xml = readZipEntry(zip, "word/document.xml", MAX_XML_ENTRY_BYTES) ?: return@withZip null
+        collectXmlText(xml, setOf("t"), setOf("p"))
+    }
+
+    private fun extractPptx(file: File): String? = withZip(file) { zip ->
+        val slideNames = zip.entries().asSequence()
+            .map { it.name }
+            .filter { it.matches(Regex("ppt/slides/slide[0-9]+\\.xml")) }
+            .sortedBy { it.substringAfter("slide").substringBefore(".").toIntOrNull() ?: Int.MAX_VALUE }
+            .take(MAX_OFFICE_SHEETS)
+            .toList()
+        if (slideNames.isEmpty()) return@withZip null
+
+        val output = StringBuilder()
+        var consumedXmlBytes = 0
+        for (name in slideNames) {
+            val xml = readZipEntry(zip, name, MAX_XML_ENTRY_BYTES) ?: continue
+            consumedXmlBytes += xml.length
+            if (consumedXmlBytes > MAX_TOTAL_XML_BYTES) break
+            output.append(collectXmlText(xml, setOf("t"), setOf("p"))).append('\n')
+            if (output.length >= MAX_TEXT_CHARS) break
+        }
+        output.toString().take(MAX_TEXT_CHARS)
+    }
+
+    private fun extractXlsx(file: File): String? = withZip(file) { zip ->
+        var consumedXmlBytes = 0
+        val sharedStringsXml = readZipEntry(zip, "xl/sharedStrings.xml", MAX_XML_ENTRY_BYTES)
+        consumedXmlBytes += sharedStringsXml?.length ?: 0
+        val sharedStrings = sharedStringsXml?.let(::parseSharedStrings).orEmpty()
+        val sheetNames = zip.entries().asSequence()
+            .map { it.name }
+            .filter { it.matches(Regex("xl/worksheets/sheet[0-9]+\\.xml")) }
+            .sortedBy { it.substringAfter("sheet").substringBefore(".").toIntOrNull() ?: Int.MAX_VALUE }
+            .take(MAX_OFFICE_SHEETS)
+            .toList()
+        if (sheetNames.isEmpty()) return@withZip null
+
+        val output = StringBuilder()
+        for (name in sheetNames) {
+            val xml = readZipEntry(zip, name, MAX_XML_ENTRY_BYTES) ?: continue
+            consumedXmlBytes += xml.length
+            if (consumedXmlBytes > MAX_TOTAL_XML_BYTES) break
+            output.append(parseWorksheet(xml, sharedStrings)).append('\n')
+            if (output.length >= MAX_TEXT_CHARS) break
+        }
+        output.toString().take(MAX_TEXT_CHARS)
+    }
+
+    private inline fun <T> withZip(file: File, block: (ZipFile) -> T): T? {
+        if (file.length() > MAX_ARCHIVE_BYTES) return null
+        ZipFile(file).use { zip ->
+            val entries = zip.entries().asSequence().take(MAX_ZIP_ENTRIES + 1).toList()
+            if (entries.size > MAX_ZIP_ENTRIES) return null
+            return block(zip)
+        }
+    }
+
+    private fun readZipEntry(zip: ZipFile, name: String, maxBytes: Int): String? {
+        val entry = zip.getEntry(name) ?: return null
+        if (entry.isDirectory || entry.size > maxBytes) return null
+        zip.getInputStream(entry).use { input ->
+            val bytes = readBounded(input, maxBytes) ?: return null
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun readBounded(input: InputStream, maxBytes: Int): ByteArray? {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > maxBytes) return null
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private fun newXmlParser(xml: String): XmlPullParser =
+        Xml.newPullParser().apply {
+            setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+            runCatching {
+                setFeature("http://xmlpull.org/v1/doc/features.html#process-docdecl", false)
+            }
+            setInput(StringReader(xml))
+        }
+
+    private fun localName(parser: XmlPullParser): String = parser.name.substringAfter(':')
+
+    private fun collectXmlText(xml: String, textTags: Set<String>, paragraphTags: Set<String>): String {
+        val parser = newXmlParser(xml)
+        val output = StringBuilder()
+        while (parser.next() != XmlPullParser.END_DOCUMENT && output.length < MAX_TEXT_CHARS) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> if (localName(parser) in textTags) output.append(parser.nextText())
+                XmlPullParser.END_TAG -> if (localName(parser) in paragraphTags) output.append('\n')
+            }
+        }
+        return output.toString().take(MAX_TEXT_CHARS)
+    }
+
+    private fun parseSharedStrings(xml: String): List<String> {
+        val parser = newXmlParser(xml)
+        val result = mutableListOf<String>()
+        var inString = false
+        var current = StringBuilder()
+        while (parser.next() != XmlPullParser.END_DOCUMENT && result.size < 100_000) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> when (localName(parser)) {
+                    "si" -> { inString = true; current = StringBuilder() }
+                    "t" -> if (inString) current.append(parser.nextText())
+                }
+                XmlPullParser.END_TAG -> if (localName(parser) == "si" && inString) {
+                    result += current.toString()
+                    inString = false
+                }
+            }
+        }
+        return result
+    }
+
+    private fun parseWorksheet(xml: String, sharedStrings: List<String>): String {
+        val parser = newXmlParser(xml)
+        val output = StringBuilder()
+        var inCell = false
+        var cellReference = ""
+        var cellType = ""
+        var cellValue = StringBuilder()
+
+        while (parser.next() != XmlPullParser.END_DOCUMENT && output.length < MAX_TEXT_CHARS) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> when (localName(parser)) {
+                    "c" -> {
+                        inCell = true
+                        cellReference = parser.getAttributeValue(null, "r") ?: ""
+                        cellType = parser.getAttributeValue(null, "t") ?: ""
+                        cellValue = StringBuilder()
+                    }
+                    "v", "t" -> if (inCell) cellValue.append(parser.nextText())
+                }
+                XmlPullParser.END_TAG -> if (localName(parser) == "c" && inCell) {
+                    val rawValue = cellValue.toString()
+                    val value = if (cellType == "s") {
+                        rawValue.toIntOrNull()?.let { sharedStrings.getOrNull(it) }.orEmpty()
+                    } else rawValue
+                    if (value.isNotBlank()) {
+                        if (cellReference.isNotBlank()) output.append(cellReference).append(": ")
+                        output.append(value).append('\t')
+                    }
+                    inCell = false
+                } else if (localName(parser) == "row") output.append('\n')
+            }
+        }
+        return output.toString()
     }
 }

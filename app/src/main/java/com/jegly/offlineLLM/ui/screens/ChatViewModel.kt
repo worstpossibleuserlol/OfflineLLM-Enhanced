@@ -285,7 +285,8 @@ class ChatViewModel @Inject constructor(
 
             // Auto-title on first message
             if (conversation.title.startsWith("Chat ") || conversation.title == "New Chat") {
-                val autoTitle = sanitized.take(40).let { if (sanitized.length > 40) "$it..." else it }
+                val titleSource = sanitized.ifBlank { attachments.firstOrNull()?.displayName ?: "Attachments" }
+                val autoTitle = titleSource.take(40).let { if (titleSource.length > 40) "$it..." else it }
                 val updated = conversation.copy(title = autoTitle)
                 chatRepository.updateConversation(updated)
                 _uiState.update { it.copy(currentConversation = updated) }
