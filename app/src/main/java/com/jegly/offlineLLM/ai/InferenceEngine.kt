@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import java.io.File
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.time.measureTime
@@ -54,6 +55,7 @@ class InferenceEngine {
         conversationHistory: List<Pair<String, String>> = emptyList(),
         onSuccess: () -> Unit,
         onError: (Exception) -> Unit,
+        mediaInputs: List<SmolLM.MediaInput> = emptyList(),
     ) {
         stateLock.withLock {
             loadJob?.cancel()
@@ -146,7 +148,7 @@ class InferenceEngine {
                     var tokensSinceLastEmit = 0
 
                     val duration = measureTime {
-                        instance.getResponseAsFlow(query).collect { piece ->
+                        instance.getResponseAsFlow(query, mediaInputs).collect { piece ->
                             if (stopRequested) return@collect
 
                             fullResponse.append(piece)
@@ -198,6 +200,10 @@ class InferenceEngine {
                 } catch (e: Exception) {
                     isGenerating = false
                     withContext(Dispatchers.Main) { onError(e) }
+                } finally {
+                    mediaInputs.filter { it.deleteAfterUse }.forEach { media ->
+                        runCatching { File(media.path).delete() }
+                    }
                 }
             }
         }

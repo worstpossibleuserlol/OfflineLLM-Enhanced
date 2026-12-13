@@ -182,6 +182,7 @@ class ModelManager(
             useMmap = settingsRepository.useMmap,
             useMlock = settingsRepository.useMlock,
             kvCacheQ8 = settingsRepository.kvCacheQ8,
+            mmprojPath = settingsRepository.multimodalProjectorPath,
         )
 
         inferenceEngine.loadModel(
