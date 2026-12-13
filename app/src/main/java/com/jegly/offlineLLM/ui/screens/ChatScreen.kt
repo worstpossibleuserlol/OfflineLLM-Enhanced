@@ -387,14 +387,22 @@ fun ChatScreen(
                 }
 
                 if (uiState.pendingAttachments.isNotEmpty()) {
-                    Text(
-                        text = "Attached: " + uiState.pendingAttachments.joinToString { it.displayName },
+                    Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Attached: " + uiState.pendingAttachments.joinToString { it.displayName },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(onClick = { viewModel.clearPendingAttachments() }) {
+                            Text("Clear")
+                        }
+                    }
                 }
                 HorizontalDivider()
                 InputBar(
