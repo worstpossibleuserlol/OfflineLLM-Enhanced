@@ -34,8 +34,8 @@ jobs:
           if [[ ! -x "$sdkmanager" ]]; then
             sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
           fi
-          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --install \
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses < <(yes) >/dev/null
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --install \
             "platforms;android-37" "build-tools;37.0.0" \
             "ndk;27.2.12479018" "cmake;3.22.1" >/dev/null
 

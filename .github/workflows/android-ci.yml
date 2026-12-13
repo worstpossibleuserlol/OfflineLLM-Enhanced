@@ -43,7 +43,7 @@ jobs:
             exit 1
           fi
 
-          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses < <(yes) >/dev/null
           "$sdkmanager" --sdk_root="$ANDROID_HOME" --install \
             "platform-tools" \
             "platforms;android-37" \
