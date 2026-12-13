@@ -837,6 +837,30 @@ fun SettingsScreen(
                 Switch(checked = uiState.mathLatexHints, onCheckedChange = { viewModel.setMathLatexHints(it) })
             }
 
+
+            // === VOICE OUTPUT ===
+            SectionHeader("Voice Output")
+            var speechRateValue by remember { mutableFloatStateOf(uiState.ttsSpeechRate) }
+            ParamSlider(
+                label = "Speech Rate: ${"%.2f".format(speechRateValue)}×",
+                description = "Controls the Android text-to-speech engine's speaking speed.",
+                value = speechRateValue,
+                onValueChange = { speechRateValue = it },
+                onValueChangeFinished = { viewModel.setTtsSpeechRate(speechRateValue) },
+                valueRange = 0.5f..2.0f,
+                steps = 14,
+            )
+            var pitchValue by remember { mutableFloatStateOf(uiState.ttsPitch) }
+            ParamSlider(
+                label = "Voice Pitch: ${"%.2f".format(pitchValue)}×",
+                description = "Controls pitch for read-aloud responses. Available voices and languages depend on the installed Android TTS engine.",
+                value = pitchValue,
+                onValueChange = { pitchValue = it },
+                onValueChangeFinished = { viewModel.setTtsPitch(pitchValue) },
+                valueRange = 0.5f..2.0f,
+                steps = 14,
+            )
+
             HorizontalDivider()
 
             // === SECURITY ===

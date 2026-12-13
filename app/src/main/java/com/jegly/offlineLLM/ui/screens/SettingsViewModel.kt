@@ -66,6 +66,8 @@ data class SettingsUiState(
     val isImportingModel: Boolean = false,
     val assistantProfiles: List<AssistantProfile> = emptyList(),
     val activeAssistantProfileId: String = "",
+    val ttsSpeechRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
 )
 
 @HiltViewModel
@@ -138,6 +140,8 @@ class SettingsViewModel @Inject constructor(
             numThreads = settingsRepository.numThreads,
             assistantProfiles = settingsRepository.assistantProfiles,
             activeAssistantProfileId = settingsRepository.activeAssistantProfileId,
+            ttsSpeechRate = settingsRepository.ttsSpeechRate,
+            ttsPitch = settingsRepository.ttsPitch,
         )
     }
 
@@ -199,6 +203,19 @@ class SettingsViewModel @Inject constructor(
     fun setSensitiveDataAccessibilityEnabled(enabled: Boolean) {
         settingsRepository.sensitiveDataAccessibilityEnabled = enabled
         _uiState.update { it.copy(sensitiveDataAccessibilityEnabled = enabled) }
+    }
+
+
+    fun setTtsSpeechRate(value: Float) {
+        val safe = value.coerceIn(0.5f, 2.0f)
+        settingsRepository.ttsSpeechRate = safe
+        _uiState.update { it.copy(ttsSpeechRate = safe) }
+    }
+
+    fun setTtsPitch(value: Float) {
+        val safe = value.coerceIn(0.5f, 2.0f)
+        settingsRepository.ttsPitch = safe
+        _uiState.update { it.copy(ttsPitch = safe) }
     }
 
     fun setSystemPrompt(key: String) {

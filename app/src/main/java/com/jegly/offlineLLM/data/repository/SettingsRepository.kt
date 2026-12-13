@@ -50,6 +50,8 @@ class SettingsRepository @Inject constructor(
         const val KEY_ACTIVE_MODEL_ID = "active_model_id"
         const val KEY_ASSISTANT_PROFILES = "assistant_profiles"
         const val KEY_ACTIVE_ASSISTANT_PROFILE_ID = "active_assistant_profile_id"
+        const val KEY_TTS_SPEECH_RATE = "tts_speech_rate"
+        const val KEY_TTS_PITCH = "tts_pitch"
         const val KEY_SYSTEM_PROMPT_KEY = "system_prompt_key"
         const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
@@ -145,6 +147,14 @@ class SettingsRepository @Inject constructor(
         set(value) {
             prefs.edit().putString(KEY_ACTIVE_ASSISTANT_PROFILE_ID, value).apply()
         }
+
+    var ttsSpeechRate: Float
+        get() = prefs.getFloat(KEY_TTS_SPEECH_RATE, 1.0f).coerceIn(0.5f, 2.0f)
+        set(value) { prefs.edit().putFloat(KEY_TTS_SPEECH_RATE, value.coerceIn(0.5f, 2.0f)).apply() }
+
+    var ttsPitch: Float
+        get() = prefs.getFloat(KEY_TTS_PITCH, 1.0f).coerceIn(0.5f, 2.0f)
+        set(value) { prefs.edit().putFloat(KEY_TTS_PITCH, value.coerceIn(0.5f, 2.0f)).apply() }
 
     var temperature: Float
         get() = prefs.getFloat(KEY_TEMPERATURE, DEFAULT_TEMPERATURE)

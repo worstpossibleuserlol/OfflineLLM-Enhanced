@@ -496,6 +496,8 @@ class ChatViewModel @Inject constructor(
 
     fun speakMessage(messageId: String, text: String) {
         _uiState.update { it.copy(speakingMessageId = messageId) }
+        ttsHelper.setSpeechRate(settingsRepository.ttsSpeechRate)
+        ttsHelper.setPitch(settingsRepository.ttsPitch)
         ttsHelper.speak(text) {
             _uiState.update { it.copy(speakingMessageId = null) }
         }
