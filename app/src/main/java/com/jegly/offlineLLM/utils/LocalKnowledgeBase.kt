@@ -51,6 +51,16 @@ class LocalKnowledgeBase(private val context: Context) {
     suspend fun remove(sourceId: String) = withContext(Dispatchers.IO) {
         mutex.withLock { writeIndex(readIndex().filterNot { it.sourceId == sourceId }) }
     }
+    suspend fun retainSources(sourceIds: Set<String>): Int = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = readIndex()
+            val retained = current.filter { it.sourceId in sourceIds }
+            val removed = current.size - retained.size
+            if (removed > 0) writeIndex(retained)
+            removed
+        }
+    }
+
     suspend fun clear() = withContext(Dispatchers.IO) { mutex.withLock { writeIndex(emptyList()) } }
 
     private fun readIndex(): List<KnowledgeChunk> =

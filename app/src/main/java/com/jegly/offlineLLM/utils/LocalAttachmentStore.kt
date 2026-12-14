@@ -154,6 +154,61 @@ class LocalAttachmentStore(private val context: Context) {
         )
     }
 
+    /**
+     * Removes only old, unreferenced UUID attachment folders. A 24-hour grace
+     * period protects recently-created drafts and gives partially completed
+     * saves time to finish after transient process interruptions.
+     */
+    suspend fun cleanupUnreferenced(
+        referencedIds: Set<String>,
+        minimumAgeMillis: Long = 24L * 60L * 60L * 1000L
+    ): Int = withContext(Dispatchers.IO) {
+        val root = File(context.filesDir, "attachments")
+        cleanupUnreferencedDirectories(
+            root = root,
+            referencedIds = referencedIds,
+            cutoffTimeMillis = System.currentTimeMillis() - minimumAgeMillis.coerceAtLeast(0L)
+        )
+    }
+
+    internal fun cleanupUnreferencedDirectories(
+        root: File,
+        referencedIds: Set<String>,
+        cutoffTimeMillis: Long
+    ): Int {
+        if (!root.isDirectory) return 0
+        val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return 0
+        var removed = 0
+
+        for (candidate in canonicalRoot.listFiles().orEmpty()) {
+            if (!UUID_PATTERN.matches(candidate.name) ||
+                !candidate.isDirectory ||
+                candidate.name in referencedIds ||
+                candidate.lastModified() > cutoffTimeMillis
+            ) continue
+
+            val directory = runCatching { candidate.canonicalFile }.getOrNull() ?: continue
+            if (directory.parentFile != canonicalRoot || directory.name != candidate.name) continue
+
+            val children = directory.listFiles() ?: continue
+            // This layout is intentionally flat: refuse to recurse through unexpected
+            // directories or symlinks, even though canonical path checks are also used.
+            val safeChildren = children.all { child ->
+                runCatching {
+                    child.canonicalFile.parentFile == directory && !child.isDirectory
+                }.getOrDefault(false)
+            }
+            if (!safeChildren) continue
+
+            var allDeleted = true
+            for (child in children) {
+                if (child.exists() && !child.delete()) allDeleted = false
+            }
+            if (allDeleted && directory.delete()) removed++
+        }
+        removed
+    }
+
     fun fileFor(attachment: StoredAttachment): File = fileFor(context, attachment)
 
     suspend fun delete(attachment: StoredAttachment): Boolean = withContext(Dispatchers.IO) {

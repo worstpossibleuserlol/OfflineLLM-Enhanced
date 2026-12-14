@@ -19,7 +19,7 @@ This is a development fork of jegly/OfflineLLM. The Kotlin / Jetpack Compose app
 - Per-file URI grants; no broad storage permission is requested.
 - Files are copied into app-private storage with a 200 MiB per-file import ceiling, SHA-256 digest, MIME type, size and media classification.
 - Attachment metadata is persisted on messages through a Room 1 to 2 migration and retained in chat JSON backups.
-- Attachment file paths are bound to per-attachment UUID directories and validated before indexing, reading or deleting; deleting a message/chat clears its private files and retrieval chunks.
+- Attachment file paths are bound to per-attachment UUID directories and validated before indexing, reading or deleting; deleting a message/chat clears its private files and retrieval chunks. Startup maintenance removes only unreferenced attachment folders older than 24 hours and reconciles the lexical index against saved message metadata.
 - Settings chat export serializes the actual conversations and messages instead of an empty list.
 - Pending attachment removal also removes local retrieval index entries. Switching chats clears the previous conversation's unsent attachments, and media preprocessing runs on an IO worker rather than the UI thread.
 - Image, video, audio, document and generic-file types are distinguished.

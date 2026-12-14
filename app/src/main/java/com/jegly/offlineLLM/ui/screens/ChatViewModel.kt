@@ -162,8 +162,30 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    private suspend fun reconcileLocalAttachments() {
+        val conversations = chatRepository.getAllConversationsSync()
+        val savedAttachments = conversations.flatMap { conversation ->
+            chatRepository.getMessagesSync(conversation.id).flatMap { message ->
+                LocalAttachmentStore.decodeAttachments(message.attachmentsJson)
+            }
+        }
+        val referencedIds = savedAttachments.mapTo(mutableSetOf()) { it.id }
+        val indexableIds = savedAttachments.mapNotNullTo(mutableSetOf()) { attachment ->
+            runCatching {
+                attachmentStore.fileFor(attachment).takeIf { it.isFile }?.let { attachment.id }
+            }.getOrNull()
+        }
+
+        attachmentStore.cleanupUnreferenced(referencedIds)
+        knowledgeBase.retainSources(indexableIds)
+    }
+
     fun initialize() {
         viewModelScope.launch {
+            // Reconcile the local file/index stores before the first conversation is loaded.
+            runCatching { reconcileLocalAttachments() }
+                .onFailure { android.util.Log.w("ChatViewModel", "Attachment cleanup skipped: ${it.message}") }
+
             // Load or create default conversation
             val existing = chatRepository.getMostRecentConversation()
             val conversation = existing ?: chatRepository.createConversation(

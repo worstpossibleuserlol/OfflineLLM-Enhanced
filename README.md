@@ -87,7 +87,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Area | Current implementation |
 |---|---|
 | Attachments | Multi-file Storage Access Framework picker and per-file grants |
-| File integrity | Bounded private copy, MIME type, size and SHA-256 |
+| File integrity | Bounded private copy, MIME type, size, SHA-256, safe path validation and stale orphan cleanup |
 | Chat history | Message attachment metadata persisted through a Room migration |
 | Documents | Text/source, text PDF, DOCX, XLSX and PPTX extraction with limits |
 | Retrieval | Local chunk index, lexical ranking and source-labelled excerpts |

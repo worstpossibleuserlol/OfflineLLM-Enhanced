@@ -34,3 +34,5 @@ All entries describe this fork. Upstream release notes belong to [jegly/OfflineL
 - Bounded, versioned JSON import/export for assistant profiles using the existing Settings screen. Imported profiles merge with existing entries and receive new IDs.
 
 - Temporary multimodal JPEG assets are cleaned after inference and after failed/preflight-rejected generation; partial video keyframes are removed on extraction failure.
+
+- Startup attachment maintenance now retains files referenced by saved messages, removes only unreferenced UUID folders older than 24 hours and prunes stale lexical-index chunks.
