@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -292,7 +294,7 @@ class ChatViewModel @Inject constructor(
             val retrievedChunks = if (sanitized.isNotBlank()) knowledgeBase.search(sanitized, limit = 5) else emptyList()
             val hasMediaAttachments = attachments.any { it.kind in setOf("image", "video", "audio") }
             val preparedMedia = if (hasMediaAttachments && settingsRepository.multimodalProjectorPath.isNotBlank()) {
-                mediaInputPreparer.prepare(attachments, attachmentStore)
+                withContext(Dispatchers.IO) { mediaInputPreparer.prepare(attachments, attachmentStore) }
             } else PreparedMedia(emptyList(), emptyList())
             val modelPrompt = buildString {
                 append(sanitized.ifBlank { "Please review the attached files and tell me what can be processed." })
@@ -455,6 +457,8 @@ class ChatViewModel @Inject constructor(
                 chatRepository.addMessage(currentConv.id, "assistant", partial)
             }
             _uiState.update { it.copy(isGenerating = false, partialResponse = "") }
+            deleteStoredAttachments(_uiState.value.pendingAttachments)
+            _uiState.update { it.copy(pendingAttachments = emptyList()) }
 
             modelManager.unloadModel()
             _uiState.update { it.copy(contextUsed = 0) }

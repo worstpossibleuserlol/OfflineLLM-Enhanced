@@ -133,14 +133,7 @@ class ChatRepository @Inject constructor(
         return Json { prettyPrint = true }.encodeToString(ExportData(chats = exportedChats))
     }
 
-    suspend fun exportAllChats(): String {
-        val json = Json { prettyPrint = true }
-        val exportedChats = mutableListOf<ExportedChat>()
-
-        // We can't easily collect Flow here, so we use a different approach
-        // The ViewModel will handle the full export logic Meow
-        return json.encodeToString(ExportData(chats = exportedChats))
-    }
+    suspend fun exportAllChats(): String = exportChatsToJson()
 
     suspend fun importChatsFromJson(jsonString: String): Result<Int> {
         return try {

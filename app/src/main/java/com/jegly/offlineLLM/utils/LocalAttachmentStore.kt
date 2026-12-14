@@ -120,6 +120,7 @@ class LocalAttachmentStore(private val context: Context) {
             }
         } catch (e: Exception) {
             destination.delete()
+            directory.delete()
             throw e
         }
 
