@@ -86,6 +86,8 @@ data class SettingsUiState(
     val ttsPitch: Float = 1.0f,
     val neuralTtsEnabled: Boolean = false,
     val neuralTtsModelReady: Boolean = false,
+    val semanticEmbeddingModelReady: Boolean = false,
+    val semanticEmbeddingStatus: String? = null,
     val whisperModelReady: Boolean = false,
     val multimodalProjectorPath: String = "",
     val isBenchmarkRunning: Boolean = false,
@@ -172,6 +174,7 @@ class SettingsViewModel @Inject constructor(
             ttsPitch = settingsRepository.ttsPitch,
             neuralTtsEnabled = settingsRepository.neuralTtsEnabled,
             neuralTtsModelReady = com.jegly.offlineLLM.utils.NeuralTtsModelPolicy.runCatchingInspect(settingsRepository.neuralTtsModelPath),
+            semanticEmbeddingModelReady = File(application.filesDir, "knowledge/semantic-embedding/model.onnx").isFile && File(application.filesDir, "knowledge/semantic-embedding/vocab.txt").isFile,
             whisperModelReady = File(settingsRepository.whisperModelPath).let { it.isFile && it.length() in 10L * 1024L * 1024L..2L * 1024L * 1024L * 1024L },
             multimodalProjectorPath = settingsRepository.multimodalProjectorPath,
         )
@@ -309,6 +312,149 @@ class SettingsViewModel @Inject constructor(
         }
         settingsRepository.neuralTtsEnabled = enabled
         _uiState.update { it.copy(neuralTtsEnabled = enabled) }
+    }
+
+    fun importSemanticEmbeddingModelFolder(uri: Uri) {
+        if (_uiState.value.isImportingModel) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isImportingModel = true,
+                    semanticEmbeddingStatus = "Importing and validating a local ONNX embedding model…"
+                )
+            }
+            try {
+                val indexedCount = withContext(Dispatchers.IO) {
+                    val resolver = application.contentResolver
+                    val tree = DocumentFile.fromTreeUri(application, uri)
+                        ?: throw IOException("The selected embedding folder could not be opened.")
+                    require(tree.isDirectory) { "Select a sentence-embedding model folder." }
+
+                    val files = tree.listFiles().filter { it.isFile }
+                    val modelFile = files.firstOrNull { it.name.equals("model.onnx", ignoreCase = true) }
+                        ?: throw IOException("The selected folder must contain model.onnx.")
+                    val vocabFile = files.firstOrNull { it.name.equals("vocab.txt", ignoreCase = true) }
+                        ?: throw IOException("The selected folder must contain vocab.txt (WordPiece vocabulary).")
+
+                    val parent = File(application.filesDir, "knowledge")
+                    if (!parent.exists() && !parent.mkdirs()) {
+                        throw IOException("Could not create the private knowledge model folder.")
+                    }
+                    val staging = File(parent, "semantic-import-" + java.util.UUID.randomUUID().toString())
+                    val destination = File(parent, "semantic-embedding")
+                    val backup = File(parent, "semantic-backup-" + java.util.UUID.randomUUID().toString())
+                    if (!staging.mkdirs()) throw IOException("Could not create a temporary embedding import folder.")
+
+                    var totalBytes = 0L
+                    fun copyModelPart(document: DocumentFile, targetName: String, maximumBytes: Long) {
+                        val reportedSize = document.length()
+                        if (reportedSize > 0L && reportedSize > maximumBytes) {
+                            throw IOException(targetName + " exceeds its import size limit.")
+                        }
+                        val temporary = File(staging, targetName + ".part")
+                        val target = File(staging, targetName)
+                        var copied = 0L
+                        try {
+                            val input = resolver.openInputStream(document.uri)
+                                ?: throw IOException("Could not read " + targetName + ".")
+                            input.use { source ->
+                                FileOutputStream(temporary).use { output ->
+                                    val buffer = ByteArray(128 * 1024)
+                                    while (true) {
+                                        val count = source.read(buffer)
+                                        if (count < 0) break
+                                        copied += count
+                                        totalBytes += count
+                                        if (copied > maximumBytes || totalBytes > 720L * 1024L * 1024L) {
+                                            throw IOException("Embedding model folder exceeds the configured size limit.")
+                                        }
+                                        output.write(buffer, 0, count)
+                                    }
+                                    output.flush()
+                                    output.fd.sync()
+                                }
+                            }
+                            require(temporary.isFile && temporary.length() > 0L) {
+                                targetName + " is empty."
+                            }
+                            if (!temporary.renameTo(target)) {
+                                throw IOException("Could not finalize " + targetName + ".")
+                            }
+                        } finally {
+                            temporary.delete()
+                        }
+                    }
+
+                    try {
+                        copyModelPart(modelFile, "model.onnx", 700L * 1024L * 1024L)
+                        copyModelPart(vocabFile, "vocab.txt", 16L * 1024L * 1024L)
+
+                        // Run real local inference before replacing the currently working model.
+                        OnnxSentenceEmbeddingEngine(staging).use { engine ->
+                            val vector = engine.embed("local embedding model validation")
+                            require(vector.isNotEmpty() && vector.any { it != 0 }) {
+                                "The ONNX model did not produce a usable sentence embedding."
+                            }
+                        }
+
+                        knowledgeBase.close()
+                        if (destination.exists() && !destination.renameTo(backup)) {
+                            throw IOException("Could not safely stage the previous semantic embedding model.")
+                        }
+                        if (!staging.renameTo(destination)) {
+                            if (backup.exists()) backup.renameTo(destination)
+                            throw IOException("Could not finalize the imported semantic embedding model.")
+                        }
+
+                        try {
+                            val count = knowledgeBase.rebuildSemanticEmbeddings()
+                            backup.deleteRecursively()
+                            count
+                        } catch (e: Exception) {
+                            knowledgeBase.close()
+                            if (destination.exists() && !destination.deleteRecursively()) {
+                                throw IOException("Re-index failed and the new embedding folder could not be removed.", e)
+                            }
+                            if (backup.exists() && !backup.renameTo(destination)) {
+                                throw IOException("Re-index failed and the previous embedding model could not be restored.", e)
+                            }
+                            throw e
+                        }
+                    } catch (e: Exception) {
+                        staging.deleteRecursively()
+                        throw e
+                    }
+                }
+
+                _uiState.update {
+                    it.copy(
+                        isImportingModel = false,
+                        semanticEmbeddingModelReady = true,
+                        semanticEmbeddingStatus = "Semantic search enabled. Rebuilt " + indexedCount + " document chunks."
+                    )
+                }
+                Toast.makeText(
+                    application,
+                    "Local semantic model imported. " + indexedCount + " chunks re-indexed.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Exception) {
+                val directory = File(application.filesDir, "knowledge/semantic-embedding")
+                val stillReady = File(directory, "model.onnx").isFile && File(directory, "vocab.txt").isFile
+                _uiState.update {
+                    it.copy(
+                        isImportingModel = false,
+                        semanticEmbeddingModelReady = stillReady,
+                        semanticEmbeddingStatus = e.message ?: "Semantic embedding import failed."
+                    )
+                }
+                Toast.makeText(
+                    application,
+                    e.message ?: "Semantic embedding import failed.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     fun importNeuralTtsModelFolder(uri: Uri) {

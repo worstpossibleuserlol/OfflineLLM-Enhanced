@@ -794,6 +794,7 @@ class ChatViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         memoryMonitor.stopMonitoring()
+        knowledgeBase.close()
         speechInput.destroy()
         ttsHelper.shutdown()
     }

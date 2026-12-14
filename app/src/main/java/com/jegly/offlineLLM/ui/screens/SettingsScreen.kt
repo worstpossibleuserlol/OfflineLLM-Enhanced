@@ -138,6 +138,10 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importMultimodalProjector(it) } }
 
+    val importSemanticEmbeddingLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> uri?.let { viewModel.importSemanticEmbeddingModelFolder(it) } }
+
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let { viewModel.exportChats(it) } }
@@ -392,6 +396,27 @@ fun SettingsScreen(
                 Spacer(Modifier.size(8.dp))
                 Text("Open offline Speech Studio")
             }
+            HorizontalDivider()
+            SectionHeader("Semantic document search")
+            Text(
+                if (uiState.semanticEmbeddingModelReady)
+                    "A local ONNX embedding model is installed. Document search combines semantic vectors with lexical ranking."
+                else
+                    "Import a local sentence-transformer ONNX folder containing model.onnx and vocab.txt to enable semantic vector search. Lexical and hashed-vector search remains available without it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = { importSemanticEmbeddingLauncher.launch(null) },
+                enabled = !uiState.isImportingModel,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (uiState.isImportingModel) "Importing model…" else "Import local ONNX embedding model")
+            }
+            uiState.semanticEmbeddingStatus?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
             uiState.models.forEach { model ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
