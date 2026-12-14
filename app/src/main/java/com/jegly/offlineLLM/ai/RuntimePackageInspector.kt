@@ -202,5 +202,5 @@ object RuntimePackageInspector {
             .getOrElse { throw IllegalArgumentException("Invalid JSON in " + file.name + ".", it) }
     }
 
-    private fun File.normalizePath(): String = absoluteFile.normalize().path
+    private fun File.normalizePath(): String = absoluteFile.toPath().normalize().toFile().path
 }
