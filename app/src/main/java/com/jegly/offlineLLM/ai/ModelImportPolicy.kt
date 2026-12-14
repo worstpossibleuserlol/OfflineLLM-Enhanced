@@ -1,6 +1,10 @@
 package com.jegly.offlineLLM.ai
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * File-name and destination policy for untrusted document-provider model imports.
@@ -41,6 +45,35 @@ object ModelImportPolicy {
         return candidate
     }
 
+
+    /**
+     * Atomically publishes a verified staged file over its destination.
+     *
+     * Both files must live in the same canonical directory so the filesystem move
+     * cannot cross a volume. If the filesystem cannot guarantee an atomic replace,
+     * fail without deleting the previous destination.
+     */
+    @Throws(IOException::class)
+    fun atomicReplaceStagedFile(stagedFile: File, destination: File) {
+        val staged = stagedFile.canonicalFile
+        val target = destination.canonicalFile
+        require(staged.isFile && staged.length() > 0L) {
+            "Staged model file is missing or empty."
+        }
+        require(staged.parentFile == target.parentFile && staged != target) {
+            "Staged and destination model files must be different files in the same directory."
+        }
+        try {
+            Files.move(
+                staged.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (e: AtomicMoveNotSupportedException) {
+            throw IOException("The models filesystem does not support atomic model publication.", e)
+        }
+    }
 
     /** Fingerprints are SHA-256 hex strings; blank or malformed metadata is never a match. */
     fun hasSameFingerprint(existingSha256: String, candidateSha256: String): Boolean {
