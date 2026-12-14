@@ -23,6 +23,7 @@ class DiagnosticReportFormatterTest {
                 vulkanSupported = true,
                 vulkanVersion = "1.1",
                 gpuBackend = "Mali",
+                gpuDriverInfo = "Mali-G610 | vendor=0x13b5 device=0x7093 driverVersionRaw=0x00000001",
                 thermalStatus = "none",
                 useGpu = false,
                 gpuLayers = 0,
@@ -39,6 +40,7 @@ class DiagnosticReportFormatterTest {
         )
 
         assertTrue(report.contains("Vulkan: detected"))
+        assertTrue(report.contains("driverVersionRaw=0x00000001"))
         assertTrue(report.contains("Model architecture: qwen"))
         assertTrue(report.contains("12.0 tokens/s"))
         assertTrue(report.contains("excludes chat text"))

@@ -774,6 +774,7 @@ fun SettingsScreen(
                                         vulkanSupported = report.vulkanSupported,
                                         vulkanVersion = report.vulkanVersion ?: "unknown",
                                         gpuBackend = report.gpuBackend,
+                                        gpuDriverInfo = uiState.gpuDriverInfo,
                                         thermalStatus = report.thermalStatus,
                                         useGpu = uiState.useGpu,
                                         gpuLayers = uiState.gpuLayers,

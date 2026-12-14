@@ -26,7 +26,8 @@ data class DiagnosticReportInput(
     val modelContextSize: Int,
     val modelTensorCount: Long,
     val modelSha256: String,
-    val recentRuns: List<String>
+    val recentRuns: List<String>,
+    val gpuDriverInfo: String = ""
 )
 
 /** Formats a user-triggered, local-only support report. Does not include file paths or chat contents. */
@@ -43,6 +44,7 @@ object DiagnosticReportFormatter {
         appendLine("App storage free: ${input.freeStorageBytes} bytes")
         appendLine("Vulkan: ${if (input.vulkanSupported) "detected" else "not detected"} (${safe(input.vulkanVersion)})")
         appendLine("GPU backend: ${safe(input.gpuBackend)}")
+        appendLine("Vulkan physical device / raw driver: ${safe(input.gpuDriverInfo.ifBlank { "not available" })}")
         appendLine("Thermal state: ${safe(input.thermalStatus)}")
         appendLine("Runtime settings: GPU=${input.useGpu}, GPU layers=${input.gpuLayers}, threads=${input.threads}, context=${input.contextSize}")
         appendLine("Model: ${safe(input.modelName)}")
