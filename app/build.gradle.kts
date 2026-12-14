@@ -79,6 +79,9 @@ dependencies {
 
     // Local PDF text extraction and bundled on-device Latin-script OCR.
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // Sherpa-ONNX bundles local neural speech synthesis and native Android runtime.
+    implementation("com.github.k2-fsa:sherpa-onnx:2.0.4")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // Compose BOM

@@ -5,6 +5,7 @@ import android.os.Build
 import android.net.Uri
 import android.widget.Toast
 import android.provider.OpenableColumns
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.ModelManager
@@ -83,6 +84,9 @@ data class SettingsUiState(
     val localMemoryNotes: List<LocalMemoryNote> = emptyList(),
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.0f,
+    val neuralTtsEnabled: Boolean = false,
+    val neuralTtsModelReady: Boolean = false,
+    val whisperModelReady: Boolean = false,
     val multimodalProjectorPath: String = "",
     val isBenchmarkRunning: Boolean = false,
     val benchmarkResult: String? = null,
@@ -166,6 +170,9 @@ class SettingsViewModel @Inject constructor(
             localMemoryNotes = settingsRepository.localMemoryNotes,
             ttsSpeechRate = settingsRepository.ttsSpeechRate,
             ttsPitch = settingsRepository.ttsPitch,
+            neuralTtsEnabled = settingsRepository.neuralTtsEnabled,
+            neuralTtsModelReady = com.jegly.offlineLLM.utils.NeuralTtsModelPolicy.runCatchingInspect(settingsRepository.neuralTtsModelPath),
+            whisperModelReady = File(settingsRepository.whisperModelPath).let { it.isFile && it.length() in 10L * 1024L * 1024L..2L * 1024L * 1024L * 1024L },
             multimodalProjectorPath = settingsRepository.multimodalProjectorPath,
         )
     }
@@ -290,6 +297,120 @@ class SettingsViewModel @Inject constructor(
                         isBenchmarkRunning = false,
                         benchmarkResult = "Benchmark failed: " + (e.message ?: "unknown error")
                     )
+                }
+            }
+        }
+    }
+
+    fun setNeuralTtsEnabled(enabled: Boolean) {
+        if (enabled && !_uiState.value.neuralTtsModelReady) {
+            Toast.makeText(application, "Import a compatible neural TTS model folder first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        settingsRepository.neuralTtsEnabled = enabled
+        _uiState.update { it.copy(neuralTtsEnabled = enabled) }
+    }
+
+    fun importNeuralTtsModelFolder(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = application.contentResolver
+            val root = DocumentFile.fromTreeUri(application, uri)
+                ?: throw IOException("The selected model folder could not be opened.")
+            val files = root.listFiles().filter { it.isFile }
+            if (files.size !in 1..128) {
+                throw IOException("Choose a model folder containing 1–128 files.")
+            }
+            val directory = File(application.filesDir, "speech/neural-tts").apply { mkdirs() }
+            var total = 0L
+            val allowed = setOf("onnx", "txt", "json", "fst", "far", "bin", "model")
+            for (document in files) {
+                val name = (document.name ?: continue).substringAfterLast('/')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+                val extension = name.substringAfterLast('.', "").lowercase()
+                if (extension !in allowed || name.isBlank()) continue
+                val target = File(directory, name)
+                val temp = File(directory, name + ".part")
+                try {
+                    resolver.openInputStream(document.uri)?.use { input ->
+                        temp.outputStream().buffered().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > 2L * 1024L * 1024L * 1024L) {
+                                    throw IOException("Neural TTS model folder exceeds the 2 GiB import limit.")
+                                }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: throw IOException("Could not read " + name + ".")
+                    if (target.exists() && !target.delete()) throw IOException("Could not replace " + name + ".")
+                    if (!temp.renameTo(target)) throw IOException("Could not finish importing " + name + ".")
+                } finally {
+                    temp.delete()
+                }
+            }
+            val ready = runCatching {
+                com.jegly.offlineLLM.utils.NeuralTtsModelPolicy.inspect(directory)
+            }.isSuccess
+            withContext(Dispatchers.Main) {
+                if (!ready) {
+                    _uiState.update { it.copy(neuralTtsModelReady = false, neuralTtsEnabled = false) }
+                    Toast.makeText(application, "Folder must contain model.onnx and tokens.txt. VITS ONNX models are supported.", Toast.LENGTH_LONG).show()
+                } else {
+                    settingsRepository.neuralTtsModelPath = directory.canonicalPath
+                    _uiState.update { it.copy(neuralTtsModelReady = true) }
+                    Toast.makeText(application, "Neural TTS model imported locally.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun importWhisperModel(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = application.contentResolver
+            val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+            } ?: "whisper-model.bin"
+            if (!name.endsWith(".bin", true)) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Select a Whisper GGML .bin model file.", Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
+            val directory = File(application.filesDir, "speech/whisper").apply { mkdirs() }
+            val temp = File(directory, "whisper-model.bin.part")
+            val destination = File(directory, "whisper-model.bin")
+            try {
+                resolver.openInputStream(uri)?.use { input ->
+                    temp.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(128 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 2L * 1024L * 1024L * 1024L) throw IOException("Whisper model exceeds 2 GiB.")
+                            output.write(buffer, 0, count)
+                        }
+                        if (total !in 10L * 1024L * 1024L..2L * 1024L * 1024L * 1024L) {
+                            throw IOException("Whisper model must be between 10 MiB and 2 GiB.")
+                        }
+                    }
+                } ?: throw IOException("Could not read the selected Whisper model.")
+                if (destination.exists() && !destination.delete()) throw IOException("Could not replace the previous Whisper model.")
+                if (!temp.renameTo(destination)) throw IOException("Could not finish Whisper model import.")
+                settingsRepository.whisperModelPath = destination.canonicalPath
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(whisperModelReady = true) }
+                    Toast.makeText(application, "Whisper model imported locally.", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                temp.delete()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(application, "Whisper model import failed: " + (e.message ?: "unknown error"), Toast.LENGTH_LONG).show()
                 }
             }
         }

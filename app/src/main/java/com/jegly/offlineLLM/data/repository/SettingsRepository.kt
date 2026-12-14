@@ -56,6 +56,9 @@ class SettingsRepository @Inject constructor(
         const val KEY_ACTIVE_ASSISTANT_PROFILE_ID = "active_assistant_profile_id"
         const val KEY_TTS_SPEECH_RATE = "tts_speech_rate"
         const val KEY_TTS_PITCH = "tts_pitch"
+        const val KEY_NEURAL_TTS_ENABLED = "neural_tts_enabled"
+        const val KEY_NEURAL_TTS_MODEL_PATH = "neural_tts_model_path"
+        const val KEY_WHISPER_MODEL_PATH = "whisper_model_path"
         const val KEY_MMPROJ_PATH = "mmproj_path"
         const val KEY_SYSTEM_PROMPT_KEY = "system_prompt_key"
         const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
@@ -182,6 +185,18 @@ class SettingsRepository @Inject constructor(
     var ttsPitch: Float
         get() = prefs.getFloat(KEY_TTS_PITCH, 1.0f).coerceIn(0.5f, 2.0f)
         set(value) { prefs.edit().putFloat(KEY_TTS_PITCH, value.coerceIn(0.5f, 2.0f)).apply() }
+
+    var neuralTtsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NEURAL_TTS_ENABLED, false)
+        set(value) { prefs.edit().putBoolean(KEY_NEURAL_TTS_ENABLED, value).apply() }
+
+    var neuralTtsModelPath: String
+        get() = prefs.getString(KEY_NEURAL_TTS_MODEL_PATH, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_NEURAL_TTS_MODEL_PATH, value).apply() }
+
+    var whisperModelPath: String
+        get() = prefs.getString(KEY_WHISPER_MODEL_PATH, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_WHISPER_MODEL_PATH, value).apply() }
 
     var multimodalProjectorPath: String
         get() = prefs.getString(KEY_MMPROJ_PATH, "") ?: ""
