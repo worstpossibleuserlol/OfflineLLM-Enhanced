@@ -2,6 +2,7 @@ package com.jegly.offlineLLM.utils
 
 import android.content.Context
 import android.os.Build
+import com.jegly.offlineLLM.BuildConfig
 import java.io.File
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -15,7 +16,9 @@ data class CrashReportInput(
     val device: String,
     val supportedAbis: List<String>,
     val exceptionChain: List<Pair<String, String>>,
-    val stackFrames: List<String>
+    val stackFrames: List<String>,
+    val appVersionName: String = "unknown",
+    val appVersionCode: Int = 0
 )
 
 /**
@@ -32,6 +35,7 @@ object CrashReportFormatter {
 
     fun format(input: CrashReportInput): String = buildString {
         appendLine("OfflineLLM Enhanced — last crash")
+        appendLine("App: ${safe(input.appVersionName)} (${input.appVersionCode})")
         appendLine("Time (epoch ms): ${input.timestampMillis}")
         appendLine("Thread: ${safe(input.threadName)}")
         appendLine("Android: ${safe(input.androidRelease)} (API ${input.apiLevel})")
@@ -117,7 +121,9 @@ object CrashReportStore {
                 device = Build.DEVICE ?: "unknown",
                 supportedAbis = Build.SUPPORTED_ABIS.toList(),
                 exceptionChain = chain,
-                stackFrames = frames
+                stackFrames = frames,
+                appVersionName = BuildConfig.VERSION_NAME,
+                appVersionCode = BuildConfig.VERSION_CODE
             )
         )
     }
