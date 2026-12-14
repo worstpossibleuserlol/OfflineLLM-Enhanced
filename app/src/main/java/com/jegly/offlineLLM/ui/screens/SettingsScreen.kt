@@ -79,6 +79,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jegly.offlineLLM.ai.SystemPrompts
 import com.jegly.offlineLLM.ai.ModelCompatibilityAdvisor
 import com.jegly.offlineLLM.ai.ModelFitInput
+import com.jegly.offlineLLM.utils.DiagnosticReportFormatter
+import com.jegly.offlineLLM.utils.DiagnosticReportInput
 import com.jegly.offlineLLM.ui.theme.AppFont
 import com.jegly.offlineLLM.ui.theme.CatppuccinAccent
 import com.jegly.offlineLLM.ui.theme.CatppuccinFlavor
@@ -573,6 +575,54 @@ fun SettingsScreen(
                             }
                         } else {
                             Text("Benchmark history will appear after this app completes a generation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
+                        TextButton(
+                            onClick = {
+                                val model = uiState.activeModel
+                                val versionName = runCatching {
+                                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown"
+                                }.getOrDefault("unknown")
+                                val reportText = DiagnosticReportFormatter.format(
+                                    DiagnosticReportInput(
+                                        appVersionName = versionName,
+                                        androidRelease = android.os.Build.VERSION.RELEASE ?: "unknown",
+                                        apiLevel = android.os.Build.VERSION.SDK_INT,
+                                        manufacturer = android.os.Build.MANUFACTURER,
+                                        device = android.os.Build.DEVICE,
+                                        soc = report.soc,
+                                        supportedAbis = report.supportedAbis,
+                                        cpuCores = Runtime.getRuntime().availableProcessors(),
+                                        totalRamBytes = report.totalRamBytes,
+                                        availableRamBytes = report.availableRamBytes,
+                                        freeStorageBytes = context.filesDir.usableSpace,
+                                        vulkanSupported = report.vulkanSupported,
+                                        vulkanVersion = report.vulkanVersion ?: "unknown",
+                                        gpuBackend = report.gpuBackend,
+                                        thermalStatus = report.thermalStatus,
+                                        useGpu = uiState.useGpu,
+                                        gpuLayers = uiState.gpuLayers,
+                                        threads = uiState.numThreads,
+                                        contextSize = uiState.contextSize,
+                                        modelName = model?.name ?: "none",
+                                        modelArchitecture = model?.architecture ?: "unknown",
+                                        modelSizeBytes = model?.sizeBytes ?: 0L,
+                                        modelContextSize = model?.contextSize ?: 0,
+                                        modelTensorCount = model?.tensorCount ?: 0L,
+                                        modelSha256 = model?.sha256 ?: "",
+                                        recentRuns = recentBenchmarks.map { sample ->
+                                            "${sample.modelId} · ${"%.2f".format(sample.tokensPerSecond)} tokens/s · ${sample.backend}"
+                                        },
+                                    )
+                                )
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                    as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("OfflineLLM diagnostics", reportText)
+                                )
+                            }
+                        ) {
+                            Text("Copy diagnostic report")
                         }
                     }
                 }
