@@ -516,10 +516,15 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Text(
+                            val runtimeSnapshotLabel = if (record.totalRamBytes > 0L) {
                                 "Thermal " + record.thermalStatus + " · RAM " +
                                     (record.availableRamBytes / (1024L * 1024L)) + " / " +
-                                    (record.totalRamBytes / (1024L * 1024L)) + " MiB available",
+                                    (record.totalRamBytes / (1024L * 1024L)) + " MiB available"
+                            } else {
+                                "Thermal " + record.thermalStatus + " · RAM snapshot unavailable"
+                            }
+                            Text(
+                                runtimeSnapshotLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
