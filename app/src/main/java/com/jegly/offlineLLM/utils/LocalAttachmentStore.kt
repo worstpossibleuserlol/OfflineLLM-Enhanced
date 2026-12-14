@@ -44,6 +44,31 @@ data class StoredAttachment(
     val isTextIndexed: Boolean = false
 )
 
+/**
+ * Conservative bounds for local image OCR. The recognizer sees only a sampled,
+ * downscaled bitmap; the source image itself remains in app-private storage.
+ */
+internal object ImageOcrPolicy {
+    const val MAX_FILE_BYTES = 20L * 1024L * 1024L
+    const val MAX_EDGE = 1440
+    const val MAX_SOURCE_PIXELS = 100_000_000L
+    const val MAX_TEXT_CHARS = 20_000
+
+    fun shouldProcess(fileBytes: Long, width: Int, height: Int): Boolean =
+        fileBytes in 1L..MAX_FILE_BYTES &&
+            width > 0 && height > 0 &&
+            width.toLong() * height.toLong() <= MAX_SOURCE_PIXELS
+
+    fun sampleSize(width: Int, height: Int): Int {
+        require(width > 0 && height > 0) { "Image dimensions must be positive." }
+        var sample = 1
+        while (maxOf(width / sample, height / sample) > MAX_EDGE) {
+            sample = sample shl 1
+        }
+        return sample
+    }
+}
+
 private object PdfBoxRuntime {
     private val initialized = AtomicBoolean(false)
 
@@ -198,10 +223,15 @@ class LocalAttachmentStore(private val context: Context) {
             throw e
         }
 
-        val extractedText = if (kind == "document") DocumentTextExtractor.extract(destination) else null
+        val extractedText = if (kind in setOf("document", "image")) {
+            DocumentTextExtractor.extract(destination)
+        } else null
         val textIndexed = !extractedText.isNullOrBlank()
         val details = when {
-            kind == "image" -> "Stored locally. Image understanding requires a compatible vision-capable model and matching .mmproj projector."
+            kind == "image" && textIndexed ->
+                "Stored locally. Visible Latin-script text was extracted on-device for local search; general scene understanding still requires a compatible vision model and matching .mmproj projector."
+            kind == "image" ->
+                "Stored locally. No readable text was extracted; general scene understanding requires a compatible vision model and matching .mmproj projector."
             kind == "video" -> "Stored locally. Video can be sampled into keyframes for a compatible vision projector; its audio track is not extracted."
             kind == "audio" -> "Stored locally. WAV, MP3 and FLAC may be passed to a compatible audio-capable projector; other formats are not sent to the model."
             kind == "document" && textIndexed -> "Stored locally and text extracted for the local knowledge index."
@@ -295,7 +325,8 @@ object DocumentTextExtractor {
 
     fun supports(name: String): Boolean {
         val extension = name.substringAfterLast('.', "").lowercase()
-        return extension in plainTextExtensions || extension in officeExtensions || extension == "pdf"
+        return extension in plainTextExtensions || extension in officeExtensions ||
+            extension == "pdf" || extension in setOf("png", "jpg", "jpeg", "webp", "gif")
     }
 
     fun extract(file: File): String? {
@@ -305,6 +336,7 @@ object DocumentTextExtractor {
             when {
                 extension in plainTextExtensions -> extractPlainText(file)
                 extension == "pdf" -> extractPdf(file)
+                extension in setOf("png", "jpg", "jpeg", "webp", "gif") -> extractImage(file)
                 extension == "docx" -> extractDocx(file)
                 extension == "xlsx" -> extractXlsx(file)
                 extension == "pptx" -> extractPptx(file)
@@ -323,6 +355,41 @@ object DocumentTextExtractor {
                 .replace(Regex("\\s+"), " ")
                 .trim()
         } else raw
+    }
+
+    /**
+     * OCRs a single raster image locally with strict input and bitmap-size bounds.
+     * This extracts readable text only; it does not describe objects or scenes.
+     */
+    private fun extractImage(file: File): String? {
+        if (file.length() > ImageOcrPolicy.MAX_FILE_BYTES) return null
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (!ImageOcrPolicy.shouldProcess(file.length(), bounds.outWidth, bounds.outHeight)) return null
+
+        val sample = ImageOcrPolicy.sampleSize(bounds.outWidth, bounds.outHeight)
+        val bitmap = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        ) ?: return null
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            val result = Tasks.await(
+                recognizer.process(InputImage.fromBitmap(bitmap, 0)),
+                OCR_TIMEOUT_SECONDS,
+                TimeUnit.SECONDS
+            )
+            return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
+                .takeIf { it.isNotBlank() }
+                ?.let { "Image OCR (Latin-script on-device recognizer):\\n$it" }
+        } finally {
+            recognizer.close()
+            bitmap.recycle()
+        }
     }
 
     private fun extractPdf(file: File): String? {
