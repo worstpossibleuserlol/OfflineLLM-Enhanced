@@ -35,7 +35,7 @@ std::string validateContext(const gguf_context* context) {
     }
 
     const char* architecture = gguf_get_val_str(context, architectureKey);
-    if (architecture == nullptr || architecture[0] == '\\0') {
+    if (architecture == nullptr || architecture[0] == '\0') {
         return "The GGUF model architecture is empty.";
     }
     const size_t architectureLength = std::strlen(architecture);
@@ -111,7 +111,7 @@ Java_com_jegly_offlineLLM_smollm_GGUFReader_getContextSize(
     }
 
     const char* architecture = gguf_get_val_str(context, architectureKey);
-    if (architecture == nullptr || architecture[0] == '\\0' ||
+    if (architecture == nullptr || architecture[0] == '\0' ||
         std::strlen(architecture) > MAX_ARCHITECTURE_LENGTH) {
         return -1;
     }
@@ -170,7 +170,7 @@ Java_com_jegly_offlineLLM_smollm_GGUFReader_getArchitecture(
     }
 
     const char* value = gguf_get_val_str(context, keyId);
-    if (value == nullptr || value[0] == '\\0' ||
+    if (value == nullptr || value[0] == '\0' ||
         std::strlen(value) > MAX_ARCHITECTURE_LENGTH) {
         return env->NewStringUTF("");
     }
