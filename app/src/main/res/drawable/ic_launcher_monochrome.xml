@@ -4,9 +4,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Reused from jegly/OfflineLLM:app/src/main/res/drawable/ic_launcher_foreground.xml.
-         Licensed under Apache-2.0; attribution and license are in THIRD_PARTY_NOTICES.
-         This file was changed only to add this attribution notice. -->
+    <!-- New Android themed-icon variant derived from the foreground artwork in jegly/OfflineLLM.
+         Licensed under Apache-2.0; attribution and full license are in THIRD_PARTY_NOTICES. -->
     <!-- Simple brain/AI icon -->
     <path
         android:fillColor="#FFFFFF"
