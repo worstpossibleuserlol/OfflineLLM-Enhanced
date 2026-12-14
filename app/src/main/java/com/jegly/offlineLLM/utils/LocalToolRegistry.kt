@@ -40,7 +40,7 @@ object LocalToolRegistry {
 /** Small recursive-descent arithmetic parser; never evaluates source code. */
 object SafeCalculator {
     private data class Token(val number: String? = null, val symbol: Char? = null)
-    private val tokenPattern = Regex("""\\s*(?:(\\d+(?:\\.\\d*)?|\\.\\d+)|([()+\\-*/%]))""")
+    private val tokenPattern = Regex("""\s*(?:(\d+(?:\.\d*)?|\.\d+)|([()+\-*/%]))""")
 
     fun evaluate(expression: String): Double {
         require(expression.length in 1..256) { "Expression must contain 1–256 characters." }
