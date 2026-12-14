@@ -32,7 +32,7 @@ object ModelImportPolicy {
         var candidate = File(directory, safeFileName)
         var suffix = 2
         while (candidate.exists()) {
-            candidate = File(directory, "[object Object]_$suffix.gguf")
+            candidate = File(directory, base + "_" + suffix + ".gguf")
             suffix++
         }
         require(candidate.parentFile?.canonicalFile == directory.canonicalFile) {

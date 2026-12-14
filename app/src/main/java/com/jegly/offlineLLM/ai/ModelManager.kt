@@ -86,7 +86,7 @@ class ModelManager(
 
         // Each import gets its own staging file. Never derive a temporary path from
         // a provider-supplied display name and never overwrite an existing model.
-        val tempFile = File(modelsDir, ".model-import-\${UUID.randomUUID()}.part")
+        val tempFile = File(modelsDir, ".model-import-" + UUID.randomUUID().toString() + ".part")
         var committedFile: File? = null
         try {
             val expectedSize = getSizeFromUri(uri)
@@ -150,6 +150,11 @@ class ModelManager(
 
             _copyProgress.value = 1f
             Result.success(modelInfo)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            tempFile.delete()
+            committedFile?.delete()
+            _copyProgress.value = 0f
+            throw e
         } catch (e: Exception) {
             tempFile.delete()
             committedFile?.delete()
