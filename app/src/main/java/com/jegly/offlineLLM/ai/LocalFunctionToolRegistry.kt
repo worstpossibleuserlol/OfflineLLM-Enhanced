@@ -26,7 +26,7 @@ object LocalFunctionToolRegistry {
             name = "search_documents",
             description = "Search documents already imported into the local knowledge index.",
             parameters = Json.parseToJsonElement(
-                """{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":200},"limit":{"type":"integer","minimum":1,"maximum":5}},"required":["query","limit"],"additionalProperties":false}"""
+                """{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":200},"limit":{"enum":[1,2,3,4,5]}},"required":["query","limit"],"additionalProperties":false}"""
             ).jsonObject
         ),
         FunctionToolSpec(
