@@ -102,6 +102,47 @@ class ModelImportPolicyTest {
     }
 
     @Test
+    fun startupCleanupOnlyRecognizesOldOwnedStagingFiles() {
+        val directory = temporaryFolder.newFolder("staging-cleanup")
+        val now = 1_800_000_000_000L
+        val stale = File(directory, ".model-import-stale.part").apply {
+            writeText("partial")
+            setLastModified(now - 25L * 60L * 60L * 1000L)
+        }
+        val recent = File(directory, ".bundled-model-active.part").apply {
+            writeText("still copying")
+            setLastModified(now - 5L * 60L * 1000L)
+        }
+        val resumable = File(directory, ".hf-resumable-download.part").apply {
+            writeText("keep for resume")
+            setLastModified(now - 30L * 24L * 60L * 60L * 1000L)
+        }
+
+        assertTrue(ModelImportPolicy.isAbandonedImportStagingFile(stale, directory, now))
+        assertFalse(ModelImportPolicy.isAbandonedImportStagingFile(recent, directory, now))
+        assertFalse(ModelImportPolicy.isAbandonedImportStagingFile(resumable, directory, now))
+    }
+
+    @Test
+    fun cleanupDoesNotDeleteFilesWithFutureOrUnknownModificationTimes() {
+        val directory = temporaryFolder.newFolder("staging-clock")
+        val now = 1_800_000_000_000L
+        val future = File(directory, ".model-import-future.part").apply {
+            writeText("do not delete")
+            setLastModified(now + 60_000L)
+        }
+        assertFalse(ModelImportPolicy.isAbandonedImportStagingFile(future, directory, now))
+        assertFalse(
+            ModelImportPolicy.isAbandonedImportStagingFile(
+                future,
+                directory,
+                now,
+                staleAfterMillis = 0L
+            )
+        )
+    }
+
+    @Test
     fun comparesOnlyValidSha256Fingerprints() {
         val hash = "a".repeat(64)
         assertTrue(ModelImportPolicy.hasSameFingerprint(hash, hash.uppercase()))
