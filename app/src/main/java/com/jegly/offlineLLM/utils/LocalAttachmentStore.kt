@@ -409,12 +409,14 @@ object DocumentTextExtractor {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
         ) ?: return null
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val lease = OcrRecognizerLease(recognizer)
+        var lease: OcrRecognizerLease? = null
         var handedToRecognizer = false
         try {
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val activeLease = OcrRecognizerLease(recognizer)
+            lease = activeLease
             val task = recognizer.process(InputImage.fromBitmap(bitmap, 0))
-            val releaseImage = lease.track(bitmap)
+            val releaseImage = activeLease.track(bitmap)
             handedToRecognizer = true
             val result = awaitOcrTask(task, releaseImage)
             return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
@@ -424,8 +426,9 @@ object DocumentTextExtractor {
             if (!handedToRecognizer && !bitmap.isRecycled) bitmap.recycle()
             // On timeout, this defers close until the in-flight ML Kit task
             // invokes its completion callback and releases the bitmap.
-            lease.close()
+            lease?.close()
         }
+
     }
 
     private fun <T> awaitOcrTask(task: Task<T>, releaseImage: () -> Unit): T {
