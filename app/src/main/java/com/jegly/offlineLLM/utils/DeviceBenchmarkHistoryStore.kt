@@ -18,6 +18,7 @@ data class DeviceBenchmarkRecord(
     val androidRelease: String = "",
     val apiLevel: Int = 0,
     val vulkanVersion: String = "",
+    val gpuDriverInfo: String = "",
     val modelSha256: String = "",
     val modelSizeBytes: Long = 0L,
     val contextSize: Int = 0,
