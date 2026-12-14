@@ -422,6 +422,19 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_completionLoop(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_jegly_offlineLLM_smollm_SmolLM_requestStop(
+    JNIEnv* env, jobject /*thiz*/, jlong modelPtr) {
+    try {
+        auto* inference = checkedHandle(env, modelPtr);
+        if (inference != nullptr) inference->requestStop();
+    } catch (const std::exception& error) {
+        throwJava(env, kIllegalState, error.what());
+    } catch (...) {
+        throwUnknownJava(env, "Request completion stop");
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_jegly_offlineLLM_smollm_SmolLM_stopCompletion(
     JNIEnv* env, jobject /*thiz*/, jlong modelPtr) {
     try {
@@ -430,7 +443,7 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_stopCompletion(
     } catch (const std::exception& error) {
         throwJava(env, kIllegalState, error.what());
     } catch (...) {
-        throwUnknownJava(env, "Stop completion");
+        throwUnknownJava(env, "Finalize completion");
     }
 }
 
