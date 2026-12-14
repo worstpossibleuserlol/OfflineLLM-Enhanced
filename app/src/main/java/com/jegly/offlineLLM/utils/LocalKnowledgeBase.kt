@@ -73,8 +73,8 @@ class LocalKnowledgeBase(private val context: Context) {
                     .asSequence()
                     .filter { it.sourceId == sourceId }
                     .sortedBy { it.ordinal }
-                    .joinToString("\\n\\n") { chunk ->
-                        "Segment ${chunk.ordinal + 1}:\\n${chunk.text}"
+                    .joinToString("\n\n") { chunk ->
+                        "Segment ${chunk.ordinal + 1}:\n${chunk.text}"
                     }
                     .take(maxChars)
                     .trim()
