@@ -55,6 +55,34 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
+      - name: Install Vulkan build headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          newest() {
+            git ls-remote --tags --refs "$1" "$2" |
+              sed 's#.*refs/tags/##' |
+              sort -V |
+              tail -n 1
+          }
+
+          vulkan_tag="$(newest https://github.com/KhronosGroup/Vulkan-Headers.git 'v1.*')"
+          spirv_tag="$(newest https://github.com/KhronosGroup/SPIRV-Headers.git 'vulkan-sdk-*')"
+          test -n "$vulkan_tag"
+          test -n "$spirv_tag"
+
+          git clone --quiet --depth 1 --branch "$vulkan_tag" \
+            https://github.com/KhronosGroup/Vulkan-Headers.git
+          git clone --quiet --depth 1 --branch "$spirv_tag" \
+            https://github.com/KhronosGroup/SPIRV-Headers.git
+
+          cmake -S SPIRV-Headers -B SPIRV-Headers/build \
+            -DCMAKE_INSTALL_PREFIX=SPIRV-Headers/install
+          cmake --install SPIRV-Headers/build
+
+          echo "Vulkan-Headers: $vulkan_tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "SPIRV-Headers: $spirv_tag" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
 

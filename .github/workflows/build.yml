@@ -6,6 +6,19 @@ name: Build
 on:
   push:
     branches: [main]
+    # Keep the large native release build for application/runtime changes.
+    # CI-only and README-only updates are covered by the Android CI workflow.
+    paths:
+      - "app/**"
+      - "smollm/**"
+      - "llama.cpp"
+      - "llama.cpp/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
   pull_request:
   workflow_dispatch:
 
