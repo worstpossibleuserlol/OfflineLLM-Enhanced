@@ -47,6 +47,18 @@ object ModelImportPolicy {
 
 
     /**
+     * Recognizes only this app's temporary model-import files. Network download
+     * partials use a different naming scheme and must be retained for resume.
+     */
+    fun isAbandonedImportStagingFile(file: File, modelsDirectory: File): Boolean {
+        val root = runCatching { modelsDirectory.canonicalFile }.getOrNull() ?: return false
+        val candidate = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        if (candidate.parentFile != root || !candidate.isFile || candidate.extension != "part") return false
+        val name = candidate.name
+        return name.startsWith(".model-import-") || name.startsWith(".bundled-model-")
+    }
+
+    /**
      * Atomically publishes a verified staged file over its destination.
      *
      * Both files must live in the same canonical directory so the filesystem move
