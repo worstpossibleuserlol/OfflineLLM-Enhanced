@@ -1,5 +1,7 @@
 package com.jegly.offlineLLM.ui.navigation
 
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,6 +16,9 @@ import com.jegly.offlineLLM.ui.screens.OnboardingScreen
 import com.jegly.offlineLLM.ui.screens.ModelCatalogScreen
 import com.jegly.offlineLLM.ui.screens.SpeechStudioScreen
 import com.jegly.offlineLLM.ui.screens.SettingsScreen
+
+private const val SETTINGS_FADE_IN_DURATION_MS = 380
+private const val SETTINGS_FADE_OUT_DURATION_MS = 260
 
 @Composable
 fun NavGraph(
@@ -37,17 +42,47 @@ fun NavGraph(
         composable(Routes.Chat.route) {
             ChatScreen(
                 onNavigateToSettings = {
-                    navController.navigate(Routes.Settings.route)
+                    navController.navigate(Routes.Settings.route) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }
 
         composable(
             route = Routes.Settings.route,
-            enterTransition = { fadeIn(animationSpec = tween(durationMillis = 260)) },
-            exitTransition = { fadeOut(animationSpec = tween(durationMillis = 160)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(durationMillis = 220)) },
-            popExitTransition = { fadeOut(animationSpec = tween(durationMillis = 160)) },
+            enterTransition = {
+                fadeIn(
+                    animationSpec = tween(
+                        durationMillis = SETTINGS_FADE_IN_DURATION_MS,
+                        easing = LinearOutSlowInEasing,
+                    )
+                )
+            },
+            exitTransition = {
+                fadeOut(
+                    animationSpec = tween(
+                        durationMillis = SETTINGS_FADE_OUT_DURATION_MS,
+                        easing = FastOutLinearInEasing,
+                    )
+                )
+            },
+            popEnterTransition = {
+                fadeIn(
+                    animationSpec = tween(
+                        durationMillis = SETTINGS_FADE_IN_DURATION_MS,
+                        easing = LinearOutSlowInEasing,
+                    )
+                )
+            },
+            popExitTransition = {
+                fadeOut(
+                    animationSpec = tween(
+                        durationMillis = SETTINGS_FADE_OUT_DURATION_MS,
+                        easing = FastOutLinearInEasing,
+                    )
+                )
+            },
         ) {
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() },
