@@ -4,7 +4,7 @@
 
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">Welcome to OfflineLLM Enhanced</string>
-    <string name="onboarding_welcome_desc">Your private AI assistant. All processing happens on-device. No internet. No tracking. No cloud.</string>
+    <string name="onboarding_welcome_desc">Your private AI assistant. Inference and processing happen on-device. Network access is used only when you explicitly search or download public models. No cloud inference or tracking.</string>
     <string name="onboarding_model_title">Setting Up Your Model</string>
     <string name="onboarding_model_desc">Preparing the AI model for first use. This only happens once.</string>
     <string name="onboarding_prompt_title">Choose Your Assistant</string>
