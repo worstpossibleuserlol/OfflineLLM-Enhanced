@@ -87,6 +87,9 @@ target_link_options(
         PRIVATE
         -Wl,--gc-sections -flto
         -Wl,--exclude-libs,ALL
+        # Ensure this JNI library has LOAD segments aligned for Android 15+
+        # devices configured with 16 KB memory pages.
+        -Wl,-z,max-page-size=16384
 )
 
 # GGUFReader library
@@ -111,4 +114,5 @@ target_link_options(
         PRIVATE
         -Wl,--gc-sections -flto
         -Wl,--exclude-libs,ALL
+        -Wl,-z,max-page-size=16384
 )
