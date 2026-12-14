@@ -716,6 +716,12 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
     }
 
     llama_batch_free(g_batch);
+    g_batch = {};
+
+    // The benchmark clears llama.cpp's KV cache while using synthetic tokens.
+    // Reset incremental prompt bookkeeping too, so the next real chat turn
+    // replays the complete saved conversation instead of skipping its prefix.
+    _prevLen = 0;
 
     pp_avg /= double(nr);
     tg_avg /= double(nr);
