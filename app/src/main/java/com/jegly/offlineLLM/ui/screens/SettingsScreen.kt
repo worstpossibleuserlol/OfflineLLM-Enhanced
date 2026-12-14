@@ -348,6 +348,20 @@ fun SettingsScreen(
                     if (uiState.activeModel != null) {
                         Text("Active: ${uiState.activeModel!!.name}", style = MaterialTheme.typography.titleSmall)
                         Text("Size: ${FileUtils.formatFileSize(uiState.activeModel!!.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (uiState.activeModel!!.architecture.isNotBlank()) {
+                            Text(
+                                "${uiState.activeModel!!.architecture} · ${uiState.activeModel!!.tensorCount} tensors",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (uiState.activeModel!!.sha256.isNotBlank()) {
+                            Text(
+                                "SHA-256: ${uiState.activeModel!!.sha256.take(16)}…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     } else {
                         Text("No model selected", style = MaterialTheme.typography.titleSmall)
                     }
@@ -364,6 +378,19 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(model.name, style = MaterialTheme.typography.bodyLarge)
                             Text("${FileUtils.formatFileSize(model.sizeBytes)} | ctx: ${model.contextSize}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (model.architecture.isNotBlank()) {
+                                Text(
+                                    "${model.architecture} · ${model.tensorCount} tensors",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                if (model.sha256.isBlank()) "Fingerprint not yet calculated"
+                                else "SHA-256: ${model.sha256.take(16)}…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Row {
                             if (model.id != uiState.activeModel?.id) {

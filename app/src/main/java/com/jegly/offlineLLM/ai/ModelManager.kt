@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.security.MessageDigest
 
 class ModelManager(
     private val context: Context,
@@ -102,9 +103,10 @@ class ModelManager(
                 )
             }
 
-            val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val copyResult = context.contentResolver.openInputStream(uri)?.use { input ->
                 java.io.FileOutputStream(tempFile).use { output ->
                     val buffer = ByteArray(64 * 1024)
+                    val digest = MessageDigest.getInstance("SHA-256")
                     var copied = 0L
                     while (true) {
                         val count = input.read(buffer)
@@ -113,6 +115,7 @@ class ModelManager(
                         if (modelsDir.usableSpace < reserveBytes) {
                             throw java.io.IOException("Import stopped to preserve 8 MiB of free storage.")
                         }
+                        digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                         if (expectedSize != null && expectedSize > 0L) {
                             _copyProgress.value = (copied.toDouble() / expectedSize.toDouble())
@@ -121,10 +124,15 @@ class ModelManager(
                     }
                     output.flush()
                     output.fd.sync()
-                    copied
+                    val fingerprint = digest.digest().joinToString("") { byte ->
+                        "%02x".format(byte.toInt() and 0xff)
+                    }
+                    copied to fingerprint
                 }
             } ?: return@withContext Result.failure(Exception("Could not read selected file."))
 
+            val copiedBytes = copyResult.first
+            val copiedSha256 = copyResult.second
             if (expectedSize != null && copiedBytes != expectedSize) {
                 throw java.io.IOException(
                     "Import incomplete: copied $copiedBytes of $expectedSize bytes. Check the source file and free storage."
@@ -141,7 +149,7 @@ class ModelManager(
             committedFile = destination
 
             val modelInfo = try {
-                registerModelIfNeeded(destination, isBundled = false)
+                registerModelIfNeeded(destination, isBundled = false, sha256Override = copiedSha256)
             } catch (e: Exception) {
                 destination.delete()
                 committedFile = null
@@ -292,26 +300,38 @@ class ModelManager(
         }
     }
 
-    private suspend fun registerModelIfNeeded(file: File, isBundled: Boolean): ModelInfo {
-        val existing = chatRepository.getModelByPath(file.absolutePath)
-        if (existing != null) return existing
-
+    private suspend fun registerModelIfNeeded(
+        file: File,
+        isBundled: Boolean,
+        sha256Override: String? = null
+    ): ModelInfo {
         var contextSize = 2048
         var chatTemplate = ""
+        var architecture = ""
+        var tensorCount = 0L
         try {
             GGUFReader().use { reader ->
                 reader.load(file.absolutePath)
-                contextSize = reader.getContextSize()?.toInt() ?: 2048
+                contextSize = reader.getContextSize()
+                    ?.coerceIn(1L, Int.MAX_VALUE.toLong())?.toInt() ?: 2048
                 chatTemplate = reader.getChatTemplate() ?: ""
+                architecture = reader.getArchitecture() ?: ""
+                tensorCount = reader.getTensorCount()
             }
         } catch (_: Exception) {}
 
+        val sha256 = sha256Override ?: calculateSha256(file)
+        val existing = chatRepository.getModelByPath(file.absolutePath)
         val modelInfo = ModelInfo(
+            id = existing?.id ?: 0L,
             name = file.nameWithoutExtension.replace("_", " ").replace("-", " "),
             path = file.absolutePath,
             sizeBytes = file.length(),
             contextSize = contextSize,
             chatTemplate = chatTemplate,
+            architecture = architecture,
+            tensorCount = tensorCount,
+            sha256 = sha256,
             isBundled = isBundled
         )
         val id = chatRepository.addModel(modelInfo)
@@ -322,6 +342,21 @@ class ModelManager(
         }
 
         return savedModel
+    }
+
+    private fun calculateSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { byte ->
+            "%02x".format(byte.toInt() and 0xff)
+        }
     }
 
     private fun validateGGUF(file: File): Boolean {

@@ -27,15 +27,16 @@ This is the working backlog for the fork. It is intentionally broader than the c
 
 ## 2. Model library and GGUF management
 
-- [x] Reuse the existing GGUF import and metadata reader.
+- [x] Expose GGUF architecture, tensor count and SHA-256 fingerprint in the existing model library.
 - [ ] Local model library with architecture, quantization, size and path.
 - [ ] Model tags, favourites and collections.
 - [ ] Duplicate detection using size and SHA-256.
 - [ ] Resumable import with progress, pause and cancel.
-- [ ] Free-space checks before large imports.
+- [x] Free-space checks before large imports.
 - [ ] Sidecar association and compatibility metadata.
 - [ ] Model profiles for context, threads, GPU layers and KV cache.
-- [ ] Storage usage and safe model removal.
+- [x] Safe model removal that unloads the active model and restricts deletion to the app's model directory.
+- [ ] Storage usage reporting.
 - [ ] GGUF malformed-file validation.
 - [ ] User-configurable storage budgets.
 - [ ] Small known-good model startup fixtures.

@@ -6,7 +6,7 @@ This is a development fork of jegly/OfflineLLM. The Kotlin / Jetpack Compose app
 
 ### Existing upstream capabilities retained
 
-- GGUF model import and model metadata.
+- GGUF model import and model metadata, including architecture, tensor count and SHA-256 fingerprint.
 - llama.cpp text inference through the existing JNI layer.
 - Existing CPU feature selection and optional Vulkan offload with CPU fallback.
 - Context and sampling controls, chat history and model benchmarks.
@@ -89,3 +89,8 @@ The Android SDK/toolchain setup now completes and Gradle reaches KSP. The first 
 ### Native metadata memory management
 
 - GGUF metadata reads now own and release the native `gguf_context` through `Closeable`/`use`. Both model load and model registration close metadata contexts deterministically rather than leaking one context per read.
+
+
+### Model library metadata
+
+- The model table stores GGUF architecture, tensor count and SHA-256. Existing databases migrate from schema version 2 to 3 with defaults, preserving installed model records. New imports calculate SHA-256 during the original copy pass and read architecture/tensor metadata through a short-lived native GGUF context.
