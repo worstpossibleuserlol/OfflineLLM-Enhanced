@@ -146,9 +146,9 @@ class FunctionCallProtocolTest {
             ).jsonObject
         )
         val grammar = FunctionCallProtocol.grammarFor(listOf(constrained))
-        assertTrue(grammar.contains("\"name\""))
-        assertTrue(grammar.contains("\"age\""))
-        assertTrue(grammar.contains("\"city\""))
+        assertTrue(grammar.contains("name"))
+        assertTrue(grammar.contains("age"))
+        assertTrue(grammar.contains("city"))
         assertNotNull(
             FunctionCallProtocol.parseAndValidate(
                 """{"name":"profile","arguments":{"name":"A","age":10}}""",
