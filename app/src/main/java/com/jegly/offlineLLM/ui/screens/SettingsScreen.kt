@@ -130,6 +130,10 @@ fun SettingsScreen(
         latestCrashReport = snapshot.third
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.refreshToolAudit()
+    }
+
     val importModelLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importModel(it) } }
@@ -1403,6 +1407,28 @@ fun SettingsScreen(
             ) {
                 Text("Secure Storage Backend")
                 Text(uiState.secureStorageBackend)
+            }
+
+            HorizontalDivider()
+            SectionHeader("Local Tool Audit")
+            Text(
+                "Recent approval decisions for local functions. Only tool names, timestamps, and outcomes are stored; arguments and results are never recorded.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (uiState.toolAuditEntries.isEmpty()) {
+                Text("No local tool executions recorded.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                uiState.toolAuditEntries.takeLast(8).asReversed().forEach { entry ->
+                    Text(
+                        entry.toolName + " · " + entry.outcome.name.lowercase() + " · " +
+                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.timestampMillis)),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            TextButton(onClick = viewModel::clearToolAudit, enabled = uiState.toolAuditEntries.isNotEmpty()) {
+                Text("Clear local tool audit")
             }
 
             // === DATA ===

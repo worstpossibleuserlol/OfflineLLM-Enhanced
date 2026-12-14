@@ -207,8 +207,13 @@ class ModelManager(
             val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
                 ModelImportPolicy.hasSameFingerprint(existing.sha256, fingerprint)
             }
-            require(duplicate == null) {
-                "This exact model is already imported as " + duplicate?.name + "."
+            if (duplicate != null && File(duplicate.path).isFile) {
+                // Queue recovery is idempotent: a crash after registration but before
+                // queue removal must not leave the completed item permanently failing.
+                if (File(duplicate.path).canonicalFile != candidate) {
+                    require(candidate.delete()) { "Could not remove the already-imported duplicate download." }
+                }
+                return@withContext Result.success(duplicate)
             }
             Result.success(registerModelIfNeeded(candidate, isBundled = false, sha256Override = fingerprint))
         } catch (e: Exception) {

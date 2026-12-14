@@ -34,9 +34,10 @@ class ToolExecutionAuditStore(private val file: File) {
     companion object {
         const val MAX_ENTRIES = 100
         private const val MAX_FILE_BYTES = 64 * 1024L
+        private val sharedLock = Any()
     }
 
-    private val lock = Any()
+    private val lock = sharedLock
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true

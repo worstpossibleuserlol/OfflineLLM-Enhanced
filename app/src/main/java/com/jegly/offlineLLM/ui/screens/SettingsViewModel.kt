@@ -26,6 +26,8 @@ import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkRecord
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import com.jegly.offlineLLM.utils.OnnxSentenceEmbeddingEngine
+import com.jegly.offlineLLM.utils.ToolExecutionAuditEntry
+import com.jegly.offlineLLM.utils.ToolExecutionAuditStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,6 +97,7 @@ data class SettingsUiState(
     val isBenchmarkRunning: Boolean = false,
     val benchmarkResult: String? = null,
     val benchmarkHistory: List<DeviceBenchmarkRecord> = emptyList(),
+    val toolAuditEntries: List<ToolExecutionAuditEntry> = emptyList(),
 )
 
 @HiltViewModel
@@ -108,7 +111,11 @@ class SettingsViewModel @Inject constructor(
     private val attachmentStore = LocalAttachmentStore(application)
     private val knowledgeBase = LocalKnowledgeBase(application)
     private val benchmarkHistoryStore = DeviceBenchmarkHistoryStore(application)
-    private val _uiState = MutableStateFlow(loadState().copy(benchmarkHistory = benchmarkHistoryStore.load()))
+    private val toolExecutionAuditStore = ToolExecutionAuditStore(File(application.filesDir, "tool-execution-audit.json"))
+    private val _uiState = MutableStateFlow(loadState().copy(
+        benchmarkHistory = benchmarkHistoryStore.load(),
+        toolAuditEntries = toolExecutionAuditStore.load()
+    ))
     val uiState: StateFlow<SettingsUiState> = _uiState
 
     init {
@@ -246,6 +253,23 @@ class SettingsViewModel @Inject constructor(
     fun setSensitiveDataAccessibilityEnabled(enabled: Boolean) {
         settingsRepository.sensitiveDataAccessibilityEnabled = enabled
         _uiState.update { it.copy(sensitiveDataAccessibilityEnabled = enabled) }
+    }
+
+    fun refreshToolAudit() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entries = toolExecutionAuditStore.load()
+            _uiState.update { it.copy(toolAuditEntries = entries) }
+        }
+    }
+
+    fun clearToolAudit() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { toolExecutionAuditStore.clear() }.onSuccess {
+                _uiState.update { it.copy(toolAuditEntries = emptyList()) }
+            }.onFailure { error ->
+                android.util.Log.e("SettingsViewModel", "Could not clear local tool audit", error)
+            }
+        }
     }
 
 

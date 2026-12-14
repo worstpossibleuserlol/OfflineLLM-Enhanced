@@ -29,6 +29,9 @@ import com.jegly.offlineLLM.utils.GenerationHistory
 import com.jegly.offlineLLM.utils.LocalToolRegistry
 import com.jegly.offlineLLM.utils.MediaInputPreparer
 import com.jegly.offlineLLM.utils.PreparedMedia
+import com.jegly.offlineLLM.utils.ToolExecutionAuditOutcome
+import com.jegly.offlineLLM.utils.ToolExecutionAuditStore
+import java.io.File
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +90,7 @@ class ChatViewModel @Inject constructor(
     private val attachmentStore = LocalAttachmentStore(application)
     private val knowledgeBase = LocalKnowledgeBase(application)
     private val generationHistory = GenerationHistory(application)
+    private val toolExecutionAuditStore = ToolExecutionAuditStore(File(application.filesDir, "tool-execution-audit.json"))
     private val mediaInputPreparer = MediaInputPreparer(application.cacheDir)
     private val speechInput = OfflineSpeechInput(
         application,
@@ -490,6 +494,11 @@ class ChatViewModel @Inject constructor(
 
         viewModelScope.launch {
             if (!approved) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        toolExecutionAuditStore.append(call.name, ToolExecutionAuditOutcome.DENIED)
+                    }
+                }
                 chatRepository.addMessage(
                     conversation.id,
                     "assistant",
@@ -499,9 +508,18 @@ class ChatViewModel @Inject constructor(
             }
 
             try {
-                val output = runCatching {
+                val execution = runCatching {
                     LocalFunctionToolRegistry.execute(call, knowledgeBase)
-                }.fold(
+                }
+                val auditOutcome = if (execution.isSuccess) {
+                    ToolExecutionAuditOutcome.SUCCEEDED
+                } else {
+                    ToolExecutionAuditOutcome.FAILED
+                }
+                withContext(Dispatchers.IO) {
+                    runCatching { toolExecutionAuditStore.append(call.name, auditOutcome) }
+                }
+                val output = execution.fold(
                     onSuccess = { it },
                     onFailure = { "Function error: " + (it.message ?: "unknown error") }
                 )
