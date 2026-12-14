@@ -12,10 +12,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.UUID
-import java.security.MessageDigest
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 
 class ModelManager(
@@ -75,8 +74,9 @@ class ModelManager(
             val staging = File(modelsDir, ".bundled-model-${UUID.randomUUID()}.part")
             stagedFile = staging
             val assetPath = "model/${assetModels.first()}"
-            val declaredLength = runCatching { context.assets.openFd(assetPath).length }.getOrNull()
-                ?.takeIf { it > 0L }
+            val declaredLength = runCatching {
+                context.assets.openFd(assetPath).use { descriptor -> descriptor.length }
+            }.getOrNull()?.takeIf { it > 0L }
             val digest = MessageDigest.getInstance("SHA-256")
             var copied = 0L
             context.assets.open(assetPath).use { input ->
