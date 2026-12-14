@@ -212,7 +212,8 @@ class ModelManager(
 
             val modelInfo = modelRegistryMutex.withLock {
                 val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
-                    ModelImportPolicy.hasSameFingerprint(existing.sha256, copiedSha256)
+                    File(existing.path).isFile &&
+                        ModelImportPolicy.hasSameFingerprint(existing.sha256, copiedSha256)
                 }
                 if (duplicate != null) {
                     throw java.io.IOException("This exact model is already imported as ${duplicate.name}.")
