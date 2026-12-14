@@ -88,7 +88,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [ ] Local reranking and retrieval/citation quality evaluation.
 - [ ] Page, slide, sheet and cell-level citations.
 - [ ] EPUB/RTF and legacy binary Office support after parser/security review.
-- [ ] General image OCR and broader multilingual OCR model selection.
+- [x] Bounded Latin-script OCR for PNG/JPG/JPEG/WebP/GIF image attachments with byte, pixel, render-edge, timeout and output limits.
+- [ ] Broader multilingual OCR model selection and non-Latin handwriting support.
 - [ ] Knowledge-base export/restore and corruption recovery.
 
 **Acceptance:** extraction limits and OCR language limitations are visible; retrieved content remains untrusted input and cites its source.
@@ -134,8 +135,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [ ] Add instrumented migration tests across supported Android versions.
 - [ ] Add offline-runtime tests with network disabled.
 - [ ] Add memory/thermal tests on low-, mid- and high-tier devices.
-- [x] Configure CI to run unit tests and lint, build debug and unsigned minified release APKs, verify package metadata/native ABI libraries, and upload APK artifacts with SHA-256 checksums.
-- [x] Add a signed-release workflow that requires a persistent upload keystore, verifies the APK signature, and publishes a build manifest and checksum to a draft release.
+- [x] Configure CI to run debug/release JVM tests and lint, build debug/Android-test/unsigned minified release APKs, check all arm64 shared-library ELF LOAD alignments for 16 KB pages, verify APK ZIP alignment/package metadata/native ABI libraries, and upload APK artifacts with SHA-256 checksums.
+- [x] Add a signed-release workflow that runs release tests/lint, requires a persistent upload keystore, verifies the signed APK signature, package metadata, 16 KB ELF page alignment and APK alignment, and publishes a build manifest and checksum to a draft release.
 - [ ] Configure the four required GitHub Actions signing secrets and produce a signed draft release.
 - [ ] Add dependency/license scanning and stronger reproducible-build provenance.
 - [ ] Publish tested runtime/model/device compatibility tables.
