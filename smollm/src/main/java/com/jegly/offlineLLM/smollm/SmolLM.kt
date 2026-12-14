@@ -165,9 +165,10 @@ class SmolLM {
         return getContextSizeUsed(nativePtr)
     }
 
+    /** Requests cancellation without touching native response/history buffers. */
     fun stop() {
         val ptr = nativePtr
-        if (ptr != 0L) stopCompletion(ptr)
+        if (ptr != 0L) requestStop(ptr)
     }
 
     fun getResponseAsFlow(query: String, mediaInputs: List<MediaInput> = emptyList()): Flow<String> = flow {
@@ -237,6 +238,7 @@ class SmolLM {
     private external fun startCompletion(modelPtr: Long, prompt: String)
     private external fun startCompletionWithMedia(modelPtr: Long, prompt: String, mediaPaths: Array<String>, mediaLabels: Array<String>)
     private external fun completionLoop(modelPtr: Long): String
+    private external fun requestStop(modelPtr: Long)
     private external fun stopCompletion(modelPtr: Long)
     private external fun benchModel(modelPtr: Long, pp: Int, tg: Int, pl: Int, nr: Int): String
 }
