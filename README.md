@@ -22,7 +22,7 @@
 
 > **This is a development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM).** It preserves the upstream Kotlin application, Jetpack Compose interface, Room persistence and llama.cpp runtime. The work here extends that app; it is not a replacement UI or an unrelated codebase.
 >
-> **Verification status (14 December 2026):** The feature branch contains expanded JVM regression coverage, benchmark CSV export, transactional TTS output, persistent download queuing, Vulkan physical-device/driver metadata, and CI checks for tests, Android lint, debug APK and minified unsigned release APK builds with package/native-library verification and SHA-256 artifacts. Check the live [Android CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the latest commit result; a queued or running check is not a pass. Signed-release automation is implemented but requires a persistent upload keystore configured as GitHub Actions secrets before it can produce a signed draft. No physical-device Mali/Adreno compatibility matrix is claimed. The llama.cpp mtmd image/audio path remains experimental, and MLC-LLM/MNN inference backends are not yet integrated.
+> **Verification status (14 December 2026):** The feature branch contains expanded JVM regression coverage, bounded on-device image OCR, benchmark CSV export, transactional TTS output, persistent download queuing, Vulkan physical-device/driver metadata, and CI checks for debug/release tests and lint, debug/Android-test/minified unsigned release APK builds, 16 KB ELF/APK alignment, package/native-library verification and SHA-256 artifacts. Check the live [Android CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the latest commit result; a queued or running check is not a pass. Signed-release automation runs release tests/lint and verifies the signed APK, but requires a persistent upload keystore configured as GitHub Actions secrets before it can produce a signed draft. No physical-device Mali/Adreno compatibility matrix is claimed. The llama.cpp mtmd image/audio path remains experimental, and MLC-LLM/MNN inference backends are not yet integrated.
 
 ## ✦ Project overview
 
@@ -96,7 +96,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Documents | Bounded text, source, text-PDF, DOCX, XLSX and PPTX extraction |
 | Model catalogue | Public Hugging Face GGUF search, file listing, pause/resume downloads, ETag/Range continuation and GGUF/SHA-256 verification |
 | Retrieval | Bounded private chunk index; optional imported ONNX sentence embeddings; hybrid semantic + lexical retrieval |
-| OCR | Bounded local OCR fallback for scanned/image-only PDF pages through PdfRenderer and ML Kit Latin recognition |
+| OCR | Bounded local ML Kit Latin OCR for scanned PDFs and raster image attachments; image OCR is text extraction only, not general scene understanding |
 | Voice | Whisper.cpp local transcription and Sherpa-ONNX VITS neural TTS in Speech Studio; model weights are user-imported |
 | Structured tools | Grammar-constrained JSON function calls, registered tools, runtime validation and explicit user approval |
 | Chat editing | Branch from a message and edit/regenerate a user turn; branch attachment bytes must be reattached |
@@ -283,7 +283,7 @@ For reproducible builds, pin both header repositories to known release tags.
 
 ### 4. Build and test
 
-    ./gradlew --no-daemon testDebugUnitTest assembleDebug
+    ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleDebugAndroidTest assembleRelease
 
 The debug APK is normally written under app/build/outputs/apk/debug/. The first native build can take substantially longer because it compiles llama.cpp, CPU variants and Vulkan shader code.
 
