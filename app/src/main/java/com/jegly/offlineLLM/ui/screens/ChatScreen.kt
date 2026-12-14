@@ -413,7 +413,10 @@ fun ChatScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { viewModel.sendMessage("/tools") }) {
+                    TextButton(
+                        onClick = { viewModel.sendMessage("/tools") },
+                        enabled = !uiState.isGenerating && uiState.pendingAttachments.isEmpty(),
+                    ) {
                         Text("Show tools")
                     }
                 }
