@@ -147,24 +147,59 @@ class FunctionCallProtocolTest {
         )
         val grammar = FunctionCallProtocol.grammarFor(listOf(constrained))
         assertTrue(grammar.contains("\"name\""))
-        assertFalse(grammar.contains("\"age\" ws \":\" ws integer") &&
-            grammar.contains("\"city\" ws \":\" ws schema_"))
+        assertTrue(grammar.contains("\"age\""))
+        assertTrue(grammar.contains("\"city\""))
         assertNotNull(
             FunctionCallProtocol.parseAndValidate(
-                """{"name":"A","age":10}""",
-                emptyList()
-            ) ?: run {
-                // Parse/validation always uses the registered outer function-call envelope.
-                FunctionCallProtocol.parseAndValidate(
-                    """{"name":"profile","arguments":{"name":"A","age":10}}""",
-                    listOf(constrained)
-                )
-            }
+                """{"name":"profile","arguments":{"name":"A","age":10}}""",
+                listOf(constrained)
+            )
         )
         assertNull(
             FunctionCallProtocol.parseAndValidate(
                 """{"name":"profile","arguments":{"name":"A"}}""",
                 listOf(constrained)
+            )
+        )
+        assertNull(
+            FunctionCallProtocol.parseAndValidate(
+                """{"name":"profile","arguments":{"name":"A","age":10,"city":"X"}}""",
+                listOf(constrained)
+            )
+        )
+    }
+
+    @Test
+    fun validatesTypedAdditionalPropertiesAndUniqueArrayItems() {
+        val objectSchema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":{"type":"integer","minimum":1,"maximum":10}}"""
+        ).jsonObject
+        assertTrue(
+            FunctionCallProtocol.isValid(
+                Json.parseToJsonElement("""{"name":"ok","rank":5}"""),
+                objectSchema
+            )
+        )
+        assertFalse(
+            FunctionCallProtocol.isValid(
+                Json.parseToJsonElement("""{"name":"ok","rank":"five"}"""),
+                objectSchema
+            )
+        )
+
+        val arraySchema = Json.parseToJsonElement(
+            """{"type":"array","items":{"enum":["red","blue"]},"minItems":1,"maxItems":3,"uniqueItems":true}"""
+        ).jsonObject
+        assertTrue(
+            FunctionCallProtocol.isValid(
+                Json.parseToJsonElement("""["red","blue"]"""),
+                arraySchema
+            )
+        )
+        assertFalse(
+            FunctionCallProtocol.isValid(
+                Json.parseToJsonElement("""["red","red"]"""),
+                arraySchema
             )
         )
     }
