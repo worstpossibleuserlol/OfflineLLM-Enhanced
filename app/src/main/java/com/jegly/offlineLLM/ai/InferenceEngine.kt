@@ -135,6 +135,9 @@ class InferenceEngine {
     ) {
         stateLock.withLock {
             if (!isModelLoaded.get()) {
+                mediaInputs.filter { it.deleteAfterUse }.forEach { media ->
+                    runCatching { File(media.path).delete() }
+                }
                 onError(IllegalStateException("Model not loaded"))
                 return
             }

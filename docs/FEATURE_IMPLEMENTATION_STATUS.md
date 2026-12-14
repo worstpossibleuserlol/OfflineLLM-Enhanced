@@ -35,8 +35,8 @@ This is a development fork of jegly/OfflineLLM. The Kotlin / Jetpack Compose app
 
 ### Image, video and audio inputs
 
-- Images and videos can be imported as attachments. When a matching vision-capable projector is installed, images are decoded and resized to JPEG with a maximum 1280-pixel edge.
-- Video is sampled locally into up to six timestamp-labelled JPEG keyframes per video, with a maximum of 16 media inputs in one turn. Raw video is not sent directly to llama.cpp.
+- Images and videos can be imported as attachments. When a matching vision-capable projector is installed, images are decoded and resized to JPEG with a maximum 1280-pixel edge. Temporary JPEG files are deleted after inference or when generation is rejected before it begins.
+- Video is sampled locally into up to six timestamp-labelled JPEG keyframes per video, with a maximum of 16 media inputs in one turn. Raw video is not sent directly to llama.cpp. Partial keyframes are deleted if extraction fails.
 - WAV, MP3 and FLAC audio files can be passed to the pinned mtmd helper where the selected projector/model supports audio. Other audio types remain stored but are not sent to the model. Video audio-track extraction is not implemented.
 - A matching .mmproj GGUF sidecar can be selected in Settings. It is copied into app-private storage, checked for GGUF magic, and its path is kept in encrypted settings.
 - The Kotlin inference layer passes media descriptors through JNI. The native C++ layer initializes the pinned experimental mtmd context, tokenizes interleaved text/media input, evaluates multimodal chunks, then continues sampling through the existing completion loop.

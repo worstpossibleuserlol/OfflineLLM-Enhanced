@@ -32,3 +32,5 @@ All entries describe this fork. Upstream release notes belong to [jegly/OfflineL
 ### Added in the latest development work
 
 - Bounded, versioned JSON import/export for assistant profiles using the existing Settings screen. Imported profiles merge with existing entries and receive new IDs.
+
+- Temporary multimodal JPEG assets are cleaned after inference and after failed/preflight-rejected generation; partial video keyframes are removed on extraction failure.

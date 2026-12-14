@@ -134,9 +134,9 @@ class LocalAttachmentStore(private val context: Context) {
         val extractedText = if (kind == "document") DocumentTextExtractor.extract(destination) else null
         val textIndexed = !extractedText.isNullOrBlank()
         val details = when {
-            kind == "image" -> "Stored locally. The current inference bridge is text-only and cannot inspect image pixels yet."
-            kind == "video" -> "Stored locally. The current inference bridge cannot inspect video frames or audio yet."
-            kind == "audio" -> "Stored locally. Audio-file transcription is not connected; microphone speech recognition is on-device."
+            kind == "image" -> "Stored locally. Image understanding requires a compatible vision-capable model and matching .mmproj projector."
+            kind == "video" -> "Stored locally. Video can be sampled into keyframes for a compatible vision projector; its audio track is not extracted."
+            kind == "audio" -> "Stored locally. WAV, MP3 and FLAC may be passed to a compatible audio-capable projector; other formats are not sent to the model."
             kind == "document" && textIndexed -> "Stored locally and text extracted for the local knowledge index."
             kind == "document" -> "Stored locally; this document may be encrypted, malformed, scanned-only, too large or a legacy format."
             else -> "Stored locally; no content parser is registered for this file type."

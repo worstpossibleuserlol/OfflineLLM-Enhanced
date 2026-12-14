@@ -72,7 +72,12 @@ class MediaInputPreparer(private val cacheDirectory: File) {
             source.absolutePath,
             BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
         ) ?: error("Image decoder returned no bitmap.")
-        val resized = resize(decoded)
+        val resized = try {
+            resize(decoded)
+        } catch (e: Exception) {
+            decoded.recycle()
+            throw e
+        }
         if (resized !== decoded) decoded.recycle()
         return writeJpeg(resized, "Image attachment: $name")
     }
@@ -86,18 +91,28 @@ class MediaInputPreparer(private val cacheDirectory: File) {
             require(durationMs > 0) { "Video has no duration." }
             val count = minOf(maxFrames, MAX_VIDEO_FRAMES)
             val output = mutableListOf<SmolLM.MediaInput>()
-            for (index in 0 until count) {
-                val atUs = (durationMs * 1000.0 * (index + 1).toDouble() / (count + 1).toDouble()).toLong()
-                val frame = retriever.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
-                val resized = resize(frame)
-                if (resized !== frame) frame.recycle()
-                val seconds = atUs / 1_000_000.0
-                output += writeJpeg(
-                    resized,
-                    "Video keyframe ${index + 1}/$count at ${"%.1f".format(Locale.ROOT, seconds)}s from $name"
-                )
+            try {
+                for (index in 0 until count) {
+                    val atUs = (durationMs * 1000.0 * (index + 1).toDouble() / (count + 1).toDouble()).toLong()
+                    val frame = retriever.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+                    val resized = try {
+                        resize(frame)
+                    } catch (e: Exception) {
+                        frame.recycle()
+                        throw e
+                    }
+                    if (resized !== frame) frame.recycle()
+                    val seconds = atUs / 1_000_000.0
+                    output += writeJpeg(
+                        resized,
+                        "Video keyframe ${index + 1}/$count at ${"%.1f".format(Locale.ROOT, seconds)}s from $name"
+                    )
+                }
+                return output
+            } catch (e: Exception) {
+                output.forEach { media -> File(media.path).delete() }
+                throw e
             }
-            return output
         } finally {
             retriever.release()
         }
