@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -377,22 +378,38 @@ object DocumentTextExtractor {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
         ) ?: return null
-        try {
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            try {
-                val result = Tasks.await(
-                    recognizer.process(InputImage.fromBitmap(bitmap, 0)),
-                    OCR_TIMEOUT_SECONDS,
-                    TimeUnit.SECONDS
-                )
-                return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
-                    .takeIf { it.isNotBlank() }
-                    ?.let { "Image OCR (Latin-script on-device recognizer):\n$it" }
-            } finally {
-                recognizer.close()
-            }
-        } finally {
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val task = try {
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+        } catch (failure: Exception) {
+            recognizer.close()
             bitmap.recycle()
+            throw failure
+        }
+        try {
+            val result = awaitOcrTask(task) { bitmap.recycle() }
+            return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
+                .takeIf { it.isNotBlank() }
+                ?.let { "Image OCR (Latin-script on-device recognizer):\n$it" }
+        } finally {
+            recognizer.close()
+        }
+    }
+
+    /**
+     * Waits for a bounded amount of time without recycling bitmap input while
+     * ML Kit may still be reading it. On timeout/cancellation, native-image
+     * cleanup is deferred until the recognizer task reaches a terminal state.
+     */
+    private fun <T> awaitOcrTask(task: Task<T>, releaseImage: () -> Unit): T {
+        try {
+            return Tasks.await(task, OCR_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } finally {
+            if (task.isComplete) {
+                releaseImage()
+            } else {
+                task.addOnCompleteListener { releaseImage() }
+            }
         }
     }
 
@@ -444,17 +461,23 @@ object DocumentTextExtractor {
                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                     try {
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val result = Tasks.await(
-                            recognizer.process(InputImage.fromBitmap(bitmap, 0)),
-                            OCR_TIMEOUT_SECONDS,
-                            TimeUnit.SECONDS
-                        )
+                        val task = try {
+                            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                        } catch (failure: Exception) {
+                            bitmap.recycle()
+                            throw failure
+                        }
+                        val result = awaitOcrTask(task) { bitmap.recycle() }
                         if (result.text.isNotBlank()) {
                             output.append("Page ").append(index + 1).append('\n')
                                 .append(result.text).append('\n')
                         }
-                    } finally {
-                        bitmap.recycle()
+                    } catch (failure: Exception) {
+                        // If OCR failed before a task took ownership of the bitmap,
+                        // make sure it is released; an in-flight task owns its own
+                        // deferred cleanup through awaitOcrTask.
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                        throw failure
                     }
                 } finally {
                     page.close()
