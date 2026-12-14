@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # tags are needed to work out the version
-          submodules: true # llama.cpp
+          submodules: recursive # llama.cpp and nested native dependencies
 
       - name: Work out version
         id: ver
