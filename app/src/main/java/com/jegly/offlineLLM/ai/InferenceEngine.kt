@@ -66,7 +66,6 @@ class InferenceEngine {
         onError: (Exception) -> Unit,
         onPerformanceUpdate: (Float) -> Unit = {},
         mediaInputs: List<SmolLM.MediaInput> = emptyList(),
-        grammar: String = "",
     ) {
         stateLock.withLock {
             loadJob?.cancel()
@@ -153,6 +152,7 @@ class InferenceEngine {
         onError: (Exception) -> Unit,
         onPerformanceUpdate: (Float) -> Unit = {},
         mediaInputs: List<SmolLM.MediaInput> = emptyList(),
+        grammar: String = "",
     ) {
         stateLock.withLock {
             if (!isModelLoaded.get()) {
