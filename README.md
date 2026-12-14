@@ -22,7 +22,7 @@
 
 > **This is a development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM).** It preserves the upstream Kotlin application, Jetpack Compose interface, Room persistence and llama.cpp runtime. The work here extends that app; it is not a replacement UI or an unrelated codebase.
 >
-> **Verification status (14 December 2026):** The feature branch contains expanded JVM regression coverage, benchmark CSV export, transactional TTS output, persistent download queuing and a CI workflow that runs tests plus debug and unsigned release APK builds. Check the live [Android CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the exact commit result; a queued or running check is not a pass. No signed release or physical-device Mali/Adreno compatibility matrix is claimed. The llama.cpp mtmd image/audio path remains experimental, and MLC-LLM/MNN inference backends are not yet integrated.
+> **Verification status (14 December 2026):** The feature branch contains expanded JVM regression coverage, benchmark CSV export, transactional TTS output, persistent download queuing, Vulkan physical-device/driver metadata, and CI checks for tests, Android lint, debug APK and minified unsigned release APK builds with package/native-library verification and SHA-256 artifacts. Check the live [Android CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the latest commit result; a queued or running check is not a pass. Signed-release automation is implemented but requires a persistent upload keystore configured as GitHub Actions secrets before it can produce a signed draft. No physical-device Mali/Adreno compatibility matrix is claimed. The llama.cpp mtmd image/audio path remains experimental, and MLC-LLM/MNN inference backends are not yet integrated.
 
 ## ✦ Project overview
 
@@ -100,7 +100,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Voice | Whisper.cpp local transcription and Sherpa-ONNX VITS neural TTS in Speech Studio; model weights are user-imported |
 | Structured tools | Grammar-constrained JSON function calls, registered tools, runtime validation and explicit user approval |
 | Chat editing | Branch from a message and edit/regenerate a user turn; branch attachment bytes must be reattached |
-| Device benchmark | Settings runs a 128-token prompt / 32-token generation / 2-repetition benchmark and stores device, SoC, GPU, backend, model hash/size and context metadata; history exports to CSV |
+| Device benchmark | Settings runs a 128-token prompt / 32-token generation / 2-repetition benchmark and stores device, SoC, Vulkan physical-device vendor/device IDs and raw driverVersion, GPU, backend, model hash/size and context metadata; history exports to CSV |
 | Assistants | Encrypted named profiles with bounded JSON import/export |
 | Memory | Opt-in user-authored notes in encrypted settings; edit/delete controls and a strict total prompt budget |
 | Diagnostics | Copyable device/model report plus a bounded local last-crash report; no automatic uploads or chat contents |
@@ -195,7 +195,7 @@ Model size, quantization, context length, RAM, CPU features, GPU driver, thermal
 | 07 · Hardware | Model-fit estimates, context/thread suggestions, backend and thermal guidance | Source-integrated; physical-device validation pending |
 | 08 · Advanced RAG | ONNX embeddings and hybrid lexical/semantic retrieval; reranking and evaluation | Source-integrated; model import and validation needed |
 | 09 · AI tools | Schema-constrained function calls, registered local tools and approval | Source-integrated; bounded JSON Schema subset only |
-| 10 · Release hardening | Tests, compatibility matrix, performance regressions and signed builds | Planned |
+| 10 · Release hardening | Tests, lint, minified release APK verification, signed draft workflow, checksums and build manifest | Source-integrated; signing secrets and physical-device checks remain |
 
 The detailed backlog contains model management, runtime adapters, hardware, multimodal, retrieval, voice, assistants, customization, security and release engineering: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
@@ -302,7 +302,7 @@ This repository distinguishes different evidence levels:
 - **Device-tested:** the feature was exercised on a physical Android device with the stated model/runtime.
 - **Release-ready:** build, tests, privacy review and required device checks passed.
 
-**Latest code changes:** reliability fixes and a download-resume regression test are on [commit 13b5d206](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/13b5d206bf378381ef24fc2bafd97a7c3d66ccca). Check the [live CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the actual result on the latest commit. No physical-device validation or GPU/model performance benchmark is claimed. APKs published by upstream are not fork builds.
+**Latest code changes:** inspect the branch and its current [commit history](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commits/feature/offline-multimodal-voice-rag). Check the [live CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the actual result on the latest commit. No physical-device validation or GPU/model performance benchmark is claimed. APKs published by upstream are not fork builds.
 
 See **[docs/FEATURE_IMPLEMENTATION_STATUS.md](docs/FEATURE_IMPLEMENTATION_STATUS.md)**.
 
