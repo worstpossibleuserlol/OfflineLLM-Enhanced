@@ -56,6 +56,7 @@ add_library(
         SHARED
         LLMInference.cpp
         WhisperJNI.cpp
+        VulkanDeviceInfo.cpp
         smollm.cpp
 )
 target_include_directories(
