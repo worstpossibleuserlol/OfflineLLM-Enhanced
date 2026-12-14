@@ -75,6 +75,42 @@ fun ModelCatalogScreen(
                 )
                 Button(onClick = { viewModel.search() }, enabled = !state.isSearching) { Text("Search") }
             }
+
+            if (state.downloadQueue.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Download queue · ${state.downloadQueue.size}/20",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    if (!state.isDownloading) {
+                        TextButton(onClick = viewModel::resumeDownloads) { Text("Resume") }
+                    }
+                }
+                state.downloadQueue.take(3).forEachIndexed { index, file ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${index + 1}. ${file.filename}",
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(
+                            onClick = { viewModel.removeQueuedDownload(file) },
+                            enabled = file != state.activeDownload
+                        ) { Text("Remove") }
+                    }
+                }
+                if (state.downloadQueue.size > 3) {
+                    Text(
+                        "And ${state.downloadQueue.size - 3} more queued model(s).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             if (state.isSearching || state.isLoadingFiles) CircularProgressIndicator()
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             state.status?.let {
@@ -86,14 +122,17 @@ fun ModelCatalogScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Downloading " + (state.downloadProgress * 100).toInt() + "%", modifier = Modifier.weight(1f))
+                    Text(
+                        "Downloading " + (state.downloadProgress * 100).toInt() + "%",
+                        modifier = Modifier.weight(1f)
+                    )
                     TextButton(onClick = viewModel::pauseDownload) { Text("Pause") }
                 }
             }
             state.selectedModel?.let { selected ->
                 Text("GGUF files in " + selected.id, style = MaterialTheme.typography.titleSmall)
                 state.files.forEach { file ->
-                    ModelFileRow(file = file, onDownload = { viewModel.download(file) }, enabled = !state.isDownloading)
+                    ModelFileRow(file = file, onDownload = { viewModel.download(file) })
                 }
             }
             LazyColumn(
@@ -127,7 +166,7 @@ private fun ModelRepositoryRow(model: HubModel, selected: Boolean, onClick: () -
 }
 
 @Composable
-private fun ModelFileRow(file: HubModelFile, onDownload: () -> Unit, enabled: Boolean) {
+private fun ModelFileRow(file: HubModelFile, onDownload: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -141,9 +180,9 @@ private fun ModelFileRow(file: HubModelFile, onDownload: () -> Unit, enabled: Bo
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onDownload, enabled = enabled && file.repositoryId.isNotBlank()) {
+            TextButton(onClick = onDownload, enabled = file.repositoryId.isNotBlank()) {
                 Icon(Icons.Filled.Download, contentDescription = null)
-                Text("Download")
+                Text("Queue")
             }
         }
     }

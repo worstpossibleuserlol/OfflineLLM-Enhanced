@@ -6,15 +6,19 @@ import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.HubModel
 import com.jegly.offlineLLM.ai.HubModelFile
 import com.jegly.offlineLLM.ai.HuggingFaceModelCatalog
+import com.jegly.offlineLLM.ai.ModelDownloadQueueStore
 import com.jegly.offlineLLM.ai.ModelManager
 import com.jegly.offlineLLM.ai.ResumableHuggingFaceDownloader
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -24,6 +28,8 @@ data class ModelCatalogUiState(
     val models: List<HubModel> = emptyList(),
     val selectedModel: HubModel? = null,
     val files: List<HubModelFile> = emptyList(),
+    val downloadQueue: List<HubModelFile> = emptyList(),
+    val activeDownload: HubModelFile? = null,
     val isSearching: Boolean = false,
     val isLoadingFiles: Boolean = false,
     val isDownloading: Boolean = false,
@@ -40,7 +46,9 @@ class ModelCatalogViewModel @Inject constructor(
     private val catalog = HuggingFaceModelCatalog()
     private val modelsDirectory = File(application.filesDir, "models").apply { mkdirs() }
     private val downloader = ResumableHuggingFaceDownloader(modelsDirectory)
-    private val _state = MutableStateFlow(ModelCatalogUiState())
+    private val queueStore = ModelDownloadQueueStore(File(application.filesDir, "download-queue.json"))
+    private val queueMutex = Mutex()
+    private val _state = MutableStateFlow(ModelCatalogUiState(downloadQueue = queueStore.load()))
     val state: StateFlow<ModelCatalogUiState> = _state
     private var downloadJob: Job? = null
     private var searchJob: Job? = null
@@ -60,10 +68,8 @@ class ModelCatalogViewModel @Inject constructor(
             try {
                 val results = withContext(Dispatchers.IO) { catalog.search(query) }
                 _state.update { it.copy(models = results, isSearching = false) }
-                if (results.isEmpty()) _state.update {
-                    it.copy(status = "No public GGUF repositories matched this search.")
-                }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                if (results.isEmpty()) _state.update { it.copy(status = "No public GGUF repositories matched this search.") }
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 _state.update { it.copy(isSearching = false, error = e.message ?: "Could not reach Hugging Face.") }
@@ -82,7 +88,7 @@ class ModelCatalogViewModel @Inject constructor(
                 val files = withContext(Dispatchers.IO) { catalog.listGgufFiles(model) }
                 _state.update { it.copy(files = files, isLoadingFiles = false) }
                 if (files.isEmpty()) _state.update { it.copy(status = "This repository has no downloadable GGUF files.") }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 _state.update { it.copy(isLoadingFiles = false, error = e.message ?: "Could not read repository files.") }
@@ -90,30 +96,112 @@ class ModelCatalogViewModel @Inject constructor(
         }
     }
 
+    /** Add a model to the persistent queue. Downloads remain strictly user initiated. */
     fun download(file: HubModelFile) {
+        viewModelScope.launch {
+            try {
+                queueMutex.withLock {
+                    val current = _state.value.downloadQueue
+                    if (current.any { it == file }) {
+                        _state.update { it.copy(status = "That model is already in the download queue.") }
+                        return@withLock
+                    }
+                    val updated = current + file
+                    require(updated.size <= ModelDownloadQueueStore.MAX_QUEUED_DOWNLOADS) {
+                        "The queue is limited to ${ModelDownloadQueueStore.MAX_QUEUED_DOWNLOADS} models."
+                    }
+                    withContext(Dispatchers.IO) { queueStore.save(updated) }
+                    _state.update { it.copy(downloadQueue = updated, error = null, status = "Added ${file.filename} to the queue.") }
+                }
+                startQueue()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message ?: "Could not update the download queue.") }
+            }
+        }
+    }
+
+    /** Resume queued and partially downloaded files after a pause or app restart. */
+    fun resumeDownloads() {
+        startQueue()
+    }
+
+    fun removeQueuedDownload(file: HubModelFile) {
+        if (_state.value.activeDownload == file) return
+        viewModelScope.launch {
+            try {
+                queueMutex.withLock {
+                    val updated = _state.value.downloadQueue.filterNot { it == file }
+                    withContext(Dispatchers.IO) { queueStore.save(updated) }
+                    _state.update { it.copy(downloadQueue = updated, status = "Removed ${file.filename} from the queue.") }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message ?: "Could not update the download queue.") }
+            }
+        }
+    }
+
+    private fun startQueue() {
         if (downloadJob?.isActive == true) return
         downloadJob = viewModelScope.launch {
-            _state.update { it.copy(isDownloading = true, downloadProgress = 0f, error = null, status = "Starting download…") }
+            _state.update { it.copy(isDownloading = true, error = null) }
             try {
-                val localFile = withContext(Dispatchers.IO) {
-                    downloader.download(file) { progress ->
-                        _state.update { it.copy(downloadProgress = progress) }
+                while (true) {
+                    val file = _state.value.downloadQueue.firstOrNull() ?: break
+                    _state.update { it.copy(activeDownload = file, downloadProgress = 0f) }
+                    val localFile = withContext(Dispatchers.IO) {
+                        downloader.download(file) { progress ->
+                            _state.update { it.copy(downloadProgress = progress) }
+                        }
+                    }
+                    val result = modelManager.registerDownloadedModel(localFile)
+                    val model = result.getOrElse { throw it }
+
+                    queueMutex.withLock {
+                        val current = _state.value.downloadQueue
+                        val updated = if (current.firstOrNull() == file) current.drop(1) else current.filterNot { it == file }
+                        withContext(Dispatchers.IO) { queueStore.save(updated) }
+                        _state.update {
+                            it.copy(
+                                downloadQueue = updated,
+                                activeDownload = null,
+                                downloadProgress = 0f,
+                                status = "Imported ${model.name}. Select it in Settings to load it."
+                            )
+                        }
                     }
                 }
-                val result = withContext(Dispatchers.IO) { modelManager.registerDownloadedModel(localFile) }
-                val model = result.getOrElse { throw it }
                 _state.update {
                     it.copy(
                         isDownloading = false,
-                        downloadProgress = 1f,
-                        status = "Imported " + model.name + ". Select it in Settings to load it."
+                        activeDownload = null,
+                        downloadProgress = 0f,
+                        status = if (it.downloadQueue.isEmpty()) "Download queue is complete." else it.status
                     )
                 }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                _state.update { it.copy(isDownloading = false, status = "Download paused. Tap resume to continue from saved partial bytes.") }
+            } catch (cancelled: CancellationException) {
+                _state.update {
+                    it.copy(
+                        isDownloading = false,
+                        activeDownload = null,
+                        downloadProgress = 0f,
+                        status = "Download paused. Your queue and partial bytes are saved; tap Resume to continue."
+                    )
+                }
                 throw cancelled
             } catch (e: Exception) {
-                _state.update { it.copy(isDownloading = false, error = e.message ?: "Model download failed.") }
+                _state.update {
+                    it.copy(
+                        isDownloading = false,
+                        activeDownload = null,
+                        downloadProgress = 0f,
+                        error = e.message ?: "Model download failed.",
+                        status = "The failed item remains queued. Fix the issue and tap Resume to retry."
+                    )
+                }
             }
         }
     }
