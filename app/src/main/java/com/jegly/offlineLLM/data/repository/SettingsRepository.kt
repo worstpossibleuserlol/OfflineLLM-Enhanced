@@ -7,6 +7,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.jegly.offlineLLM.ai.AssistantProfile
+import com.jegly.offlineLLM.ai.LocalMemoryNote
+import com.jegly.offlineLLM.ai.LocalMemoryPolicy
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -49,6 +51,8 @@ class SettingsRepository @Inject constructor(
         const val KEY_AUTO_LOCK_ON_BACKGROUND = "auto_lock_on_background"
         const val KEY_ACTIVE_MODEL_ID = "active_model_id"
         const val KEY_ASSISTANT_PROFILES = "assistant_profiles"
+        const val KEY_LOCAL_MEMORY_ENABLED = "local_memory_enabled"
+        const val KEY_LOCAL_MEMORY_NOTES = "local_memory_notes"
         const val KEY_ACTIVE_ASSISTANT_PROFILE_ID = "active_assistant_profile_id"
         const val KEY_TTS_SPEECH_RATE = "tts_speech_rate"
         const val KEY_TTS_PITCH = "tts_pitch"
@@ -140,6 +144,28 @@ class SettingsRepository @Inject constructor(
             prefs.edit().putString(
                 KEY_ASSISTANT_PROFILES,
                 Json { encodeDefaults = true }.encodeToString(value)
+            ).apply()
+        }
+
+
+    /** Manual memory is disabled by default and stored in EncryptedSharedPreferences. */
+    var localMemoryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LOCAL_MEMORY_ENABLED, false)
+        set(value) { prefs.edit().putBoolean(KEY_LOCAL_MEMORY_ENABLED, value).apply() }
+
+    var localMemoryNotes: List<LocalMemoryNote>
+        get() {
+            val serialized = prefs.getString(KEY_LOCAL_MEMORY_NOTES, null) ?: return emptyList()
+            return runCatching {
+                LocalMemoryPolicy.sanitize(
+                    Json { ignoreUnknownKeys = true }.decodeFromString<List<LocalMemoryNote>>(serialized)
+                )
+            }.getOrDefault(emptyList())
+        }
+        set(value) {
+            prefs.edit().putString(
+                KEY_LOCAL_MEMORY_NOTES,
+                Json { encodeDefaults = true }.encodeToString(LocalMemoryPolicy.sanitize(value))
             ).apply()
         }
 
