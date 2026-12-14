@@ -38,6 +38,16 @@ class ModelManager(
     private val _modelState = MutableStateFlow<ModelState>(ModelState.NotLoaded)
     val modelState: StateFlow<ModelState> = _modelState
 
+    init {
+        // Process death can leave temporary copies behind. Remove only our
+        // app-private import/bundled staging files; preserve queued HF .part files.
+        modelsDir.listFiles()?.forEach { candidate ->
+            if (ModelImportPolicy.isAbandonedImportStagingFile(candidate, modelsDir)) {
+                runCatching { candidate.delete() }
+            }
+        }
+    }
+
     suspend fun copyBundledModelIfNeeded(): Result<File> = withContext(Dispatchers.IO) {
         var stagedFile: File? = null
         try {
