@@ -38,6 +38,33 @@ class RuntimePackageInspectorTest {
     }
 
     @Test
+    fun rejectsUnsafeMlcModelLibraryNamesAndEmptyWeightFiles() {
+        val unsafeName = java.nio.file.Files.createTempDirectory("runtime-mlc-library-").toFile()
+        try {
+            File(unsafeName, "mlc-chat-config.json").writeText("""{"model_lib":"../libevil"}""")
+            File(unsafeName, "tensor-cache.json").writeText("""{"params":[]}""")
+            File(unsafeName, "params_shard_0.bin").writeBytes(byteArrayOf(1))
+            assertThrows(IllegalArgumentException::class.java) {
+                RuntimePackageInspector.inspect(unsafeName)
+            }
+        } finally {
+            unsafeName.deleteRecursively()
+        }
+
+        val emptyWeights = java.nio.file.Files.createTempDirectory("runtime-mlc-empty-").toFile()
+        try {
+            File(emptyWeights, "mlc-chat-config.json").writeText("""{"model_lib":"valid_model_1"}""")
+            File(emptyWeights, "tensor-cache.json").writeText("""{"params":[]}""")
+            File(emptyWeights, "params_shard_0.bin").writeBytes(byteArrayOf())
+            assertThrows(IllegalArgumentException::class.java) {
+                RuntimePackageInspector.inspect(emptyWeights)
+            }
+        } finally {
+            emptyWeights.deleteRecursively()
+        }
+    }
+
+    @Test
     fun rejectsIncompleteMlcPackage() {
         val root = java.nio.file.Files.createTempDirectory("runtime-mlc-incomplete-").toFile()
         try {
@@ -61,6 +88,31 @@ class RuntimePackageInspectorTest {
             assertTrue(inspection.detail.contains("libMNN"))
         } finally {
             root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectsEmptyMnnWeightsAndEmptyConfiguration() {
+        val emptyWeights = java.nio.file.Files.createTempDirectory("runtime-mnn-empty-").toFile()
+        try {
+            File(emptyWeights, "config.json").writeText("""{"backend_type":"cpu"}""")
+            File(emptyWeights, "llm.mnn").writeBytes(byteArrayOf())
+            assertThrows(IllegalArgumentException::class.java) {
+                RuntimePackageInspector.inspect(emptyWeights)
+            }
+        } finally {
+            emptyWeights.deleteRecursively()
+        }
+
+        val emptyConfig = java.nio.file.Files.createTempDirectory("runtime-mnn-config-").toFile()
+        try {
+            File(emptyConfig, "config.json").writeText("""{}""")
+            File(emptyConfig, "llm.mnn").writeBytes(byteArrayOf(1))
+            assertThrows(IllegalArgumentException::class.java) {
+                RuntimePackageInspector.inspect(emptyConfig)
+            }
+        } finally {
+            emptyConfig.deleteRecursively()
         }
     }
 
