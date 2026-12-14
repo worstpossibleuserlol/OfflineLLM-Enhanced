@@ -13,6 +13,7 @@ This is the working backlog for the fork. It is intentionally broader than the c
 ## 1. App foundation
 
 - [x] Preserve upstream Jetpack Compose chat and settings.
+- [x] Keep the upstream screen layout while applying OfflineLLM Enhanced branding and an adaptive monochrome launcher layer.
 - [x] Keep Room database and conversation history.
 - [x] Keep llama.cpp JNI inference runtime.
 - [x] Keep encrypted settings and optional biometric lock.
