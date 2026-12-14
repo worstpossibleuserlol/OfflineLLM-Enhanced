@@ -90,26 +90,39 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
             val tree = DocumentFile.fromTreeUri(context, treeUri)
                 ?: throw IOException("The selected folder could not be opened.")
             require(tree.isDirectory) { "Select a VITS model folder." }
-            val modelDocument = tree.findFile("model.onnx")
-                ?: throw IOException("The selected folder needs model.onnx at its top level.")
-            val tokensDocument = tree.findFile("tokens.txt")
-                ?: throw IOException("The selected folder needs tokens.txt at its top level.")
-            val lexiconDocument = tree.findFile("lexicon.txt")
+
+            val topLevelFiles = tree.listFiles().filter { it.isFile }
+            val modelDocuments = topLevelFiles.filter {
+                it.name?.endsWith(".onnx", ignoreCase = true) == true
+            }
+            require(modelDocuments.size == 1) {
+                "This VITS profile expects exactly one .onnx model file in the selected folder."
+            }
+            val tokensDocument = topLevelFiles.firstOrNull {
+                it.name.equals("tokens.txt", ignoreCase = true)
+            } ?: throw IOException("The selected folder needs tokens.txt at its top level.")
+            val lexiconDocument = topLevelFiles.firstOrNull {
+                it.name.equals("lexicon.txt", ignoreCase = true)
+            }
 
             val staging = File(root, "tts-import-" + UUID.randomUUID().toString()).apply { mkdirs() }
             try {
-                copyDocumentAtomically(modelDocument, File(staging, "model.onnx"), MAX_TTS_MODEL_BYTES)
+                copyDocumentAtomically(modelDocuments.single(), File(staging, "model.onnx"), MAX_TTS_MODEL_BYTES)
                 copyDocumentAtomically(tokensDocument, File(staging, "tokens.txt"), MAX_TTS_METADATA_BYTES)
                 if (lexiconDocument != null) {
                     copyDocumentAtomically(lexiconDocument, File(staging, "lexicon.txt"), MAX_TTS_METADATA_BYTES)
                 }
                 NeuralTtsModelPolicy.inspect(staging)
-                if (ttsModelDirectory.exists() && !ttsModelDirectory.deleteRecursively()) {
-                    throw IOException("Could not replace the previous neural TTS model.")
+
+                val backup = File(root, "tts-backup-" + UUID.randomUUID().toString())
+                if (ttsModelDirectory.exists() && !ttsModelDirectory.renameTo(backup)) {
+                    throw IOException("Could not safely stage the previous neural TTS model.")
                 }
                 if (!staging.renameTo(ttsModelDirectory)) {
+                    if (backup.exists()) backup.renameTo(ttsModelDirectory)
                     throw IOException("Could not finalize the imported neural TTS model.")
                 }
+                backup.deleteRecursively()
             } catch (e: Exception) {
                 staging.deleteRecursively()
                 throw e

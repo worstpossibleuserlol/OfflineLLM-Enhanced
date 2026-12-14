@@ -312,57 +312,111 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun importNeuralTtsModelFolder(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val resolver = application.contentResolver
-            val root = DocumentFile.fromTreeUri(application, uri)
-                ?: throw IOException("The selected model folder could not be opened.")
-            val files = root.listFiles().filter { it.isFile }
-            if (files.size !in 1..128) {
-                throw IOException("Choose a model folder containing 1–128 files.")
-            }
-            val directory = File(application.filesDir, "speech/neural-tts").apply { mkdirs() }
-            var total = 0L
-            val allowed = setOf("onnx", "txt", "json", "fst", "far", "bin", "model")
-            for (document in files) {
-                val name = (document.name ?: continue).substringAfterLast('/')
-                    .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
-                val extension = name.substringAfterLast('.', "").lowercase()
-                if (extension !in allowed || name.isBlank()) continue
-                val target = File(directory, name)
-                val temp = File(directory, name + ".part")
-                try {
-                    resolver.openInputStream(document.uri)?.use { input ->
-                        temp.outputStream().buffered().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                total += count
-                                if (total > 2L * 1024L * 1024L * 1024L) {
-                                    throw IOException("Neural TTS model folder exceeds the 2 GiB import limit.")
-                                }
-                                output.write(buffer, 0, count)
-                            }
+        if (_uiState.value.isImportingModel) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingModel = true) }
+            try {
+                val importedDirectory = withContext(Dispatchers.IO) {
+                    val root = DocumentFile.fromTreeUri(application, uri)
+                        ?: throw IOException("The selected model folder could not be opened.")
+                    require(root.isDirectory) { "Select a VITS model folder." }
+                    val files = root.listFiles().filter { it.isFile }
+                    val modelFiles = files.filter { it.name?.endsWith(".onnx", ignoreCase = true) == true }
+                    require(modelFiles.size == 1) {
+                        "This VITS profile expects exactly one .onnx model file in the selected folder."
+                    }
+                    val tokensFile = files.firstOrNull { it.name.equals("tokens.txt", ignoreCase = true) }
+                        ?: throw IOException("Selected folder must contain tokens.txt.")
+                    val lexiconFile = files.firstOrNull { it.name.equals("lexicon.txt", ignoreCase = true) }
+
+                    val destination = File(application.filesDir, "speech/neural-tts")
+                    val parent = destination.parentFile ?: throw IOException("Invalid TTS model destination.")
+                    parent.mkdirs()
+                    val staging = File(parent, "neural-tts-import-" + java.util.UUID.randomUUID().toString())
+                    val backup = File(parent, "neural-tts-backup-" + java.util.UUID.randomUUID().toString())
+                    staging.mkdirs()
+                    var totalBytes = 0L
+
+                    fun copyDocument(document: DocumentFile, target: File, maximumBytes: Long) {
+                        val reported = document.length()
+                        if (reported > 0L && reported > maximumBytes) {
+                            throw IOException(target.name + " exceeds its supported size limit.")
                         }
-                    } ?: throw IOException("Could not read " + name + ".")
-                    if (target.exists() && !target.delete()) throw IOException("Could not replace " + name + ".")
-                    if (!temp.renameTo(target)) throw IOException("Could not finish importing " + name + ".")
-                } finally {
-                    temp.delete()
+                        val temporary = File(staging, target.name + ".part")
+                        try {
+                            val input = resolver.openInputStream(document.uri)
+                                ?: throw IOException("Could not read " + target.name + ".")
+                            input.use { source ->
+                                temporary.outputStream().buffered().use { output ->
+                                    val buffer = ByteArray(128 * 1024)
+                                    while (true) {
+                                        val count = source.read(buffer)
+                                        if (count < 0) break
+                                        totalBytes += count
+                                        if (totalBytes > MAX_TTS_IMPORT_BYTES) {
+                                            throw IOException("Neural TTS model folder exceeds the 2 GiB import limit.")
+                                        }
+                                        if (totalBytes > maximumBytes && target.name == "model.onnx") {
+                                            throw IOException("Neural TTS ONNX weights exceed the 1 GiB model limit.")
+                                        }
+                                        output.write(buffer, 0, count)
+                                    }
+                                }
+                            }
+                            require(temporary.isFile && temporary.length() > 0L) {
+                                target.name + " is empty."
+                            }
+                            if (target.exists() && !target.delete()) throw IOException("Could not replace " + target.name + ".")
+                            if (!temporary.renameTo(target)) throw IOException("Could not finalize " + target.name + ".")
+                        } finally {
+                            temporary.delete()
+                        }
+                    }
+
+                    try {
+                        copyDocument(modelFiles.single(), File(staging, "model.onnx"), MAX_TTS_MODEL_BYTES)
+                        copyDocument(tokensFile, File(staging, "tokens.txt"), MAX_TTS_METADATA_BYTES)
+                        if (lexiconFile != null) {
+                            copyDocument(lexiconFile, File(staging, "lexicon.txt"), MAX_TTS_METADATA_BYTES)
+                        }
+                        com.jegly.offlineLLM.utils.NeuralTtsModelPolicy.inspect(staging)
+
+                        if (destination.exists() && !destination.renameTo(backup)) {
+                            throw IOException("Could not safely stage the previous neural TTS model.")
+                        }
+                        if (!staging.renameTo(destination)) {
+                            if (backup.exists()) backup.renameTo(destination)
+                            throw IOException("Could not finalize the imported neural TTS model.")
+                        }
+                        backup.deleteRecursively()
+                    } catch (e: Exception) {
+                        staging.deleteRecursively()
+                        throw e
+                    }
+                    destination
                 }
-            }
-            val ready = runCatching {
-                com.jegly.offlineLLM.utils.NeuralTtsModelPolicy.inspect(directory)
-            }.isSuccess
-            withContext(Dispatchers.Main) {
-                if (!ready) {
-                    _uiState.update { it.copy(neuralTtsModelReady = false, neuralTtsEnabled = false) }
-                    Toast.makeText(application, "Folder must contain model.onnx and tokens.txt. VITS ONNX models are supported.", Toast.LENGTH_LONG).show()
-                } else {
-                    settingsRepository.neuralTtsModelPath = directory.canonicalPath
-                    _uiState.update { it.copy(neuralTtsModelReady = true) }
-                    Toast.makeText(application, "Neural TTS model imported locally.", Toast.LENGTH_SHORT).show()
+
+                settingsRepository.neuralTtsModelPath = importedDirectory.canonicalPath
+                _uiState.update {
+                    it.copy(
+                        isImportingModel = false,
+                        neuralTtsModelReady = true
+                    )
                 }
+                Toast.makeText(application, "Neural TTS model imported locally.", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isImportingModel = false,
+                        neuralTtsModelReady = false,
+                        neuralTtsEnabled = false
+                    )
+                }
+                Toast.makeText(
+                    application,
+                    e.message ?: "Neural TTS model import failed.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
