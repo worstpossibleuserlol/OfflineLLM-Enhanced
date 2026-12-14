@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 @Serializable
-data class KnowledgeChunk(val sourceId: String, val sourceName: String, val ordinal: Int, val text: String)
+data class KnowledgeChunk(val sourceId: String, val sourceName: String, val ordinal: Int, val text: String, val embedding: List<Int> = emptyList())
 
 class LocalKnowledgeBase(private val context: Context) {
     companion object {
@@ -29,14 +29,14 @@ class LocalKnowledgeBase(private val context: Context) {
         val file = LocalAttachmentStore.fileFor(context, attachment)
         val content = DocumentTextExtractor.extract(file) ?: return@withContext
         val newChunks = chunkText(content).take(MAX_CHUNKS_PER_DOCUMENT)
-            .mapIndexed { index, part -> KnowledgeChunk(attachment.id, attachment.displayName, index, part) }
+            .mapIndexed { index, part -> KnowledgeChunk(attachment.id, attachment.displayName, index, part, LocalFeatureEmbedding.embed(part)) }
         mutex.withLock { writeIndex(readIndex().filterNot { it.sourceId == attachment.id } + newChunks) }
     }
 
     suspend fun search(query: String, limit: Int = 5): List<KnowledgeChunk> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         mutex.withLock {
-            LocalLexicalRanker.search(query.take(4096), readIndex(), limit)
+            LocalHybridRetriever.search(query.take(4096), readIndex(), limit)
         }
     }
 
