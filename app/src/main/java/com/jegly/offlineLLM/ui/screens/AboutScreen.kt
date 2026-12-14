@@ -73,7 +73,7 @@ fun AboutScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "A fully offline, private AI chat assistant for Android. All inference runs on-device. No internet. No tracking. No cloud.",
+                text = "A privacy-first Android AI workspace. GGUF inference, document retrieval, OCR and supported speech processing run on-device. Network access is used only when you explicitly search or download public models.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -82,8 +82,8 @@ fun AboutScreen(
             HorizontalDivider()
 
             InfoCard("License", "Apache License 2.0")
-            InfoCard("Website", "www.jegly.xyz")
-            InfoCard("GitHub", "www.github.com/jegly")
+            InfoCard("Project repository", "github.com/worstpossibleuserlol/OfflineLLM-Enhanced")
+            InfoCard("Upstream project", "jegly/OfflineLLM")
             InfoCard("Inference Engine", "llama.cpp (MIT License)")
             InfoCard("Native Wrapper", "Adapted from SmolChat-Android (Apache 2.0)")
 
