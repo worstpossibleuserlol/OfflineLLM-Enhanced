@@ -59,6 +59,29 @@ class LocalKnowledgeBase(private val context: Context) {
         }
     }
 
+    /**
+     * Returns bounded indexed text for one explicitly attached local source.
+     * Used to provide image OCR even when the user's question does not contain
+     * any of the recognized words.
+     */
+    suspend fun sourceExcerpt(sourceId: String, maxChars: Int = 8_000): String? =
+        withContext(Dispatchers.IO) {
+            require(sourceId.length in 1..128) { "Invalid knowledge source ID." }
+            require(maxChars in 1..16_000) { "Source excerpt limit must be 1–16,000 characters." }
+            mutex.withLock {
+                val text = readIndex()
+                    .asSequence()
+                    .filter { it.sourceId == sourceId }
+                    .sortedBy { it.ordinal }
+                    .joinToString("\\n\\n") { chunk ->
+                        "Segment ${chunk.ordinal + 1}:\\n${chunk.text}"
+                    }
+                    .take(maxChars)
+                    .trim()
+                text.takeIf { it.isNotBlank() }
+            }
+        }
+
     suspend fun search(query: String, limit: Int = 5): List<KnowledgeChunk> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val semanticQuery = runCatching {
