@@ -80,6 +80,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jegly.offlineLLM.ai.SystemPrompts
 import com.jegly.offlineLLM.ai.ModelCompatibilityAdvisor
 import com.jegly.offlineLLM.ai.ModelFitInput
+import com.jegly.offlineLLM.ai.RuntimePackageInspector
+import com.jegly.offlineLLM.ai.RuntimeAvailability
 import com.jegly.offlineLLM.utils.DiagnosticReportFormatter
 import com.jegly.offlineLLM.utils.DiagnosticReportInput
 import com.jegly.offlineLLM.ui.theme.AppFont
@@ -701,6 +703,37 @@ fun SettingsScreen(
                         Text("Backend: ${report.gpuBackend}")
                         Text("Thermal state: ${report.thermalStatus}")
                         Text(report.recommendation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text("Inference runtime availability", style = MaterialTheme.typography.titleSmall)
+                        RuntimePackageInspector.backends.forEach { backend ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        backend.displayName,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        when (backend.availability) {
+                                            RuntimeAvailability.AVAILABLE -> "Available"
+                                            RuntimeAvailability.PACKAGE_REQUIRED -> "Model package required"
+                                            RuntimeAvailability.NATIVE_RUNTIME_REQUIRED -> "Native runtime required"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (backend.availability == RuntimeAvailability.AVAILABLE) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                Text(
+                                    backend.requirement,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         if (recentBenchmarks.isNotEmpty()) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             Text("Recent inference runs", style = MaterialTheme.typography.titleSmall)
