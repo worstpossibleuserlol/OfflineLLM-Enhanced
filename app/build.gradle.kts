@@ -98,6 +98,8 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // Hilt reads Kotlin @Metadata during KSP; keep its metadata reader aligned with Kotlin 2.5.
+    ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
     implementation(libs.hilt.lifecycle.viewmodel.compose)
 
     // Room

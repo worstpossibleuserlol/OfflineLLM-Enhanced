@@ -12,11 +12,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android-build:
-    name: Android unit tests and debug APK build
+    name: Android unit tests and single debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Check out source and native submodules
         uses: actions/checkout@v4
@@ -30,16 +34,50 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install pinned Android native toolchain
+      - name: Install Android SDK and native toolchain
+        shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "ndk;27.2.12479018" "cmake;3.22.1"
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          if [[ ! -x "$sdkmanager" ]]; then
+            echo "sdkmanager was not found under ANDROID_HOME=$ANDROID_HOME" >&2
+            exit 1
+          fi
+
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --channel=3 --licenses < <(yes) >/dev/null
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --channel=3 --install \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
 
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Android unit tests and assemble debug APK
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: Run Android unit tests, lint and build debug APK
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+
+      - name: Stage the single installable debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_apk="app/build/outputs/apk/debug/app-debug.apk"
+          output_dir="app/build/outputs/distribution"
+          output_apk="$output_dir/OfflineLLM_Enhanced.apk"
+          test -s "$source_apk"
+          mkdir -p "$output_dir"
+          cp "$source_apk" "$output_apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$output_apk" |
+            grep -F "package: name='com.jegly.offlineLLM'"
+
+      - name: Upload one APK only
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfflineLLM_Enhanced
+          path: app/build/outputs/distribution/OfflineLLM_Enhanced.apk
+          if-no-files-found: error
+          retention-days: 14
