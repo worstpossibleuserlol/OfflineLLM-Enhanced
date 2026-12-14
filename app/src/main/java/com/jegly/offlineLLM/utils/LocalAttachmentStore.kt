@@ -111,6 +111,47 @@ class LocalAttachmentStore(private val context: Context) {
             require(resolved.parentFile == idDirectory) { "Attachment path escapes its directory." }
             return resolved
         }
+
+        /**
+         * Removes only old, unreferenced UUID attachment folders. This pure
+         * filesystem helper is companion-scoped so it can be exercised by JVM tests
+         * without constructing Android Context or initializing PDFBox.
+         */
+        internal fun cleanupUnreferencedDirectories(
+            root: File,
+            referencedIds: Set<String>,
+            cutoffTimeMillis: Long
+        ): Int {
+            if (!root.isDirectory) return 0
+            val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return 0
+            var removed = 0
+
+            for (candidate in canonicalRoot.listFiles().orEmpty()) {
+                if (!UUID_PATTERN.matches(candidate.name) ||
+                    !candidate.isDirectory ||
+                    candidate.name in referencedIds ||
+                    candidate.lastModified() > cutoffTimeMillis
+                ) continue
+
+                val directory = runCatching { candidate.canonicalFile }.getOrNull() ?: continue
+                if (directory.parentFile != canonicalRoot || directory.name != candidate.name) continue
+
+                val children = directory.listFiles() ?: continue
+                val safeChildren = children.all { child ->
+                    runCatching {
+                        child.canonicalFile.parentFile == directory && !child.isDirectory
+                    }.getOrDefault(false)
+                }
+                if (!safeChildren) continue
+
+                var allDeleted = true
+                for (child in children) {
+                    if (child.exists() && !child.delete()) allDeleted = false
+                }
+                if (allDeleted && directory.delete()) removed++
+            }
+            return removed
+        }
     }
 
     init {
@@ -187,44 +228,6 @@ class LocalAttachmentStore(private val context: Context) {
             referencedIds = referencedIds,
             cutoffTimeMillis = System.currentTimeMillis() - minimumAgeMillis.coerceAtLeast(0L)
         )
-    }
-
-    internal fun cleanupUnreferencedDirectories(
-        root: File,
-        referencedIds: Set<String>,
-        cutoffTimeMillis: Long
-    ): Int {
-        if (!root.isDirectory) return 0
-        val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return 0
-        var removed = 0
-
-        for (candidate in canonicalRoot.listFiles().orEmpty()) {
-            if (!UUID_PATTERN.matches(candidate.name) ||
-                !candidate.isDirectory ||
-                candidate.name in referencedIds ||
-                candidate.lastModified() > cutoffTimeMillis
-            ) continue
-
-            val directory = runCatching { candidate.canonicalFile }.getOrNull() ?: continue
-            if (directory.parentFile != canonicalRoot || directory.name != candidate.name) continue
-
-            val children = directory.listFiles() ?: continue
-            // This layout is intentionally flat: refuse to recurse through unexpected
-            // directories or symlinks, even though canonical path checks are also used.
-            val safeChildren = children.all { child ->
-                runCatching {
-                    child.canonicalFile.parentFile == directory && !child.isDirectory
-                }.getOrDefault(false)
-            }
-            if (!safeChildren) continue
-
-            var allDeleted = true
-            for (child in children) {
-                if (child.exists() && !child.delete()) allDeleted = false
-            }
-            if (allDeleted && directory.delete()) removed++
-        }
-        return removed
     }
 
     fun fileFor(attachment: StoredAttachment): File = fileFor(context, attachment)
