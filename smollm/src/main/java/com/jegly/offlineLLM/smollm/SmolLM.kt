@@ -51,6 +51,7 @@ class SmolLM {
 
     suspend fun load(modelPath: String, params: InferenceParams = InferenceParams()) =
         withContext(Dispatchers.IO) {
+            check(nativePtr == 0L) { "A model is already loaded. Close it before loading another model." }
             // Read metadata in a short-lived native context and release it before
             // constructing the inference context. Leaving the metadata reader open
             // leaked one gguf_context for every model load.
@@ -74,7 +75,7 @@ class SmolLM {
                 else -> 8192L
             }
             val modelContextSize = minOf(rawContextSize, maxContextBySize)
-            nativePtr = loadModel(
+            val loadedHandle = loadModel(
                 modelPath,
                 params.minP,
                 params.temperature,
@@ -92,6 +93,8 @@ class SmolLM {
                 params.kvCacheQ8,
                 params.mmprojPath,
             )
+            check(loadedHandle != 0L) { "Native model loader returned an empty handle." }
+            nativePtr = loadedHandle
         }
 
     /**
