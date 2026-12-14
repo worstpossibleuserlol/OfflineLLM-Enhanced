@@ -7,4 +7,5 @@ sealed class Routes(val route: String) {
     data object About : Routes("about")
     data object Help : Routes("help")
     data object ModelCatalog : Routes("model-catalog")
+    data object SpeechStudio : Routes("speech-studio")
 }
