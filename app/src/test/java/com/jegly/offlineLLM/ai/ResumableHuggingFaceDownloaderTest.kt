@@ -14,7 +14,7 @@ import java.security.MessageDigest
 class ResumableHuggingFaceDownloaderTest {
     @Test
     fun interruptedTransferResumesFromSavedOffsetAndEtag() = runBlocking {
-        val directory = createTempDir(prefix = "hf-resume-")
+        val directory = java.nio.file.Files.createTempDirectory("hf-resume-").toFile()
         try {
             val first = FakeConnection(
                 address = "https://huggingface.co/test-org/test-model/resolve/main/model.gguf",
@@ -66,7 +66,7 @@ class ResumableHuggingFaceDownloaderTest {
 
     @Test
     fun existingFileWithWrongHashIsDownloadedAgain() = runBlocking {
-        val directory = createTempDir(prefix = "hf-integrity-")
+        val directory = java.nio.file.Files.createTempDirectory("hf-integrity-").toFile()
         try {
             directory.mkdirs()
             val payload = "GGUFdata".toByteArray()

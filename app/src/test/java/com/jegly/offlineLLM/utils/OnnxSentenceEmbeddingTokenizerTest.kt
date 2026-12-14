@@ -8,7 +8,7 @@ import java.io.File
 class OnnxSentenceEmbeddingTokenizerTest {
     @Test
     fun wordPieceTokenizerAddsSpecialTokensAndPadsDeterministically() {
-        val vocab = createTempFile(prefix = "wordpiece-", suffix = ".txt")
+        val vocab = File.createTempFile("wordpiece-", ".txt")
         vocab.writeText(
             listOf(
                 "[PAD]", "[UNK]", "[CLS]", "[SEP]", "hello", "world", "play", "##ing", "!", "café"
@@ -29,7 +29,7 @@ class OnnxSentenceEmbeddingTokenizerTest {
 
     @Test
     fun unknownAndLongTokensFailToUnknownInsteadOfGrowingInput() {
-        val vocab = createTempFile(prefix = "wordpiece-", suffix = ".txt")
+        val vocab = File.createTempFile("wordpiece-", ".txt")
         vocab.writeText(listOf("[PAD]", "[UNK]", "[CLS]", "[SEP]", "known").joinToString("\n"))
         try {
             val tokenizer = WordPieceTokenizer(vocab, maxSequenceLength = 8)

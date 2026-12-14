@@ -10,7 +10,7 @@ import java.io.File
 class RuntimePackageInspectorTest {
     @Test
     fun recognizesValidGgufByMagicAndDoesNotTrustExtensionAlone() {
-        val root = createTempDir(prefix = "runtime-gguf-")
+        val root = java.nio.file.Files.createTempDirectory("runtime-gguf-").toFile()
         val good = File(root, "model.gguf").apply { writeBytes(byteArrayOf(0x47, 0x47, 0x55, 0x46, 1)) }
         val bad = File(root, "fake.gguf").apply { writeText("not a model") }
         try {
@@ -23,7 +23,7 @@ class RuntimePackageInspectorTest {
 
     @Test
     fun recognizesMlcPackageSeparatelyFromGguf() {
-        val root = createTempDir(prefix = "runtime-mlc-")
+        val root = java.nio.file.Files.createTempDirectory("runtime-mlc-").toFile()
         try {
             File(root, "mlc-chat-config.json").writeText("""{"model_lib":"phi2_q4f16"}""")
             File(root, "tensor-cache.json").writeText("""{"params":[] }""")
@@ -39,7 +39,7 @@ class RuntimePackageInspectorTest {
 
     @Test
     fun rejectsIncompleteMlcPackage() {
-        val root = createTempDir(prefix = "runtime-mlc-incomplete-")
+        val root = java.nio.file.Files.createTempDirectory("runtime-mlc-incomplete-").toFile()
         try {
             File(root, "mlc-chat-config.json").writeText("""{"model_lib":"phi2_q4f16"}""")
             assertThrows(IllegalArgumentException::class.java) {
@@ -52,7 +52,7 @@ class RuntimePackageInspectorTest {
 
     @Test
     fun recognizesMnnPackageSeparatelyAndNeedsConfigAndWeights() {
-        val root = createTempDir(prefix = "runtime-mnn-")
+        val root = java.nio.file.Files.createTempDirectory("runtime-mnn-").toFile()
         try {
             File(root, "config.json").writeText("""{"backend_type":"cpu"}""")
             File(root, "llm.mnn").writeBytes(byteArrayOf(1, 2, 3, 4))
@@ -66,7 +66,7 @@ class RuntimePackageInspectorTest {
 
     @Test
     fun rejectsMnnFolderWithoutWeightsAndUnknownFolders() {
-        val root = createTempDir(prefix = "runtime-mnn-incomplete-")
+        val root = java.nio.file.Files.createTempDirectory("runtime-mnn-incomplete-").toFile()
         try {
             File(root, "config.json").writeText("""{"backend_type":"cpu"}""")
             assertThrows(IllegalArgumentException::class.java) { RuntimePackageInspector.inspect(root) }

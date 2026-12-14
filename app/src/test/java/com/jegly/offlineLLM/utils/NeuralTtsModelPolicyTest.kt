@@ -8,7 +8,7 @@ import java.io.File
 class NeuralTtsModelPolicyTest {
     @Test
     fun acceptsOnlyCompleteLocalVitsModelDirectories() {
-        val root = createTempDir(prefix = "vits-model-")
+        val root = java.nio.file.Files.createTempDirectory("vits-model-").toFile()
         try {
             File(root, "model.onnx").writeBytes(ByteArray(2048))
             File(root, "tokens.txt").writeText("0 <blank>\n1 a\n")
@@ -21,7 +21,7 @@ class NeuralTtsModelPolicyTest {
 
     @Test
     fun rejectsMissingFilesAndOutOfBoundsWeights() {
-        val root = createTempDir(prefix = "vits-model-incomplete-")
+        val root = java.nio.file.Files.createTempDirectory("vits-model-incomplete-").toFile()
         try {
             File(root, "tokens.txt").writeText("0 <blank>\n")
             assertFalse(NeuralTtsModelPolicy.runCatchingInspect(root.absolutePath))
