@@ -16,6 +16,9 @@ class DeviceBenchmarkHistoryExportTest {
         modelSha256 = "a".repeat(64),
         modelSizeBytes = 1_234_567L,
         contextSize = 4096,
+        thermalStatus = "light",
+        totalRamBytes = 8L * 1024L * 1024L * 1024L,
+        availableRamBytes = 3L * 1024L * 1024L * 1024L,
         modelName = "model.gguf",
         gpu = "Mali-G610",
         backend = "CPU feature report\nVulkan available",
@@ -35,6 +38,9 @@ class DeviceBenchmarkHistoryExportTest {
         assertTrue(csv.contains("\"CPU feature report\nVulkan available\""))
         assertTrue(csv.contains("\"aaaaaaaa"))
         assertTrue(csv.contains("\"4096\""))
+        assertTrue(csv.contains("\"light\""))
+        assertTrue(csv.contains("\"8589934592\""))
+        assertTrue(csv.contains("\"3221225472\""))
         assertTrue(csv.contains("\"PP 128: 42.5 t/s\nTG 32: 8.1 t/s\""))
         assertTrue(csv.endsWith("\r\n"))
     }
@@ -54,5 +60,7 @@ class DeviceBenchmarkHistoryExportTest {
         assertTrue(exported.contains("\"modelSha256\""))
         assertTrue(exported.contains("\"contextSize\": 4096"))
         assertTrue(exported.contains("\"modelSizeBytes\": 1234567"))
+        assertTrue(exported.contains("\"thermalStatus\": \"light\""))
+        assertTrue(exported.contains("\"totalRamBytes\": 8589934592"))
     }
 }

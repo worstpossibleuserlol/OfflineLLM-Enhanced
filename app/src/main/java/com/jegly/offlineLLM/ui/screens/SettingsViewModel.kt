@@ -25,6 +25,7 @@ import com.jegly.offlineLLM.utils.LocalAttachmentStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkRecord
 import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryExport
+import com.jegly.offlineLLM.utils.DeviceRuntimeInspector
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import com.jegly.offlineLLM.utils.OnnxSentenceEmbeddingEngine
 import com.jegly.offlineLLM.utils.ToolExecutionAuditEntry
@@ -282,7 +283,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isBenchmarkRunning = true, benchmarkResult = null) }
             try {
-                val nativeResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val runtimeSnapshot = withContext(Dispatchers.IO) {
+                    DeviceRuntimeInspector.inspect(
+                        application.applicationContext,
+                        _uiState.value.backendInfo
+                    )
+                }
+                val nativeResult = withContext(Dispatchers.IO) {
                     modelManager.runBenchmark(
                         promptTokens = 128,
                         generationTokens = 32,
@@ -294,14 +301,19 @@ class SettingsViewModel @Inject constructor(
                     .filter { it.isNotBlank() }
                     .joinToString(" ")
                 val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
-                val vulkanVersion = com.jegly.offlineLLM.utils.VulkanDetector
-                    .check(application.applicationContext).version ?: "not detected"
+                val vulkanVersion = runtimeSnapshot.vulkanVersion ?: "not detected"
                 val report = buildString {
                     append("Device: ").append(device).append('\n')
                     append("SoC: ").append(soc).append('\n')
                     append("Android: ").append(Build.VERSION.RELEASE)
                         .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
                     append("Vulkan feature version: ").append(vulkanVersion).append('\n')
+                    append("Thermal state: ").append(runtimeSnapshot.thermalStatus).append('\n')
+                    append("RAM at benchmark start: ")
+                        .append(runtimeSnapshot.availableRamBytes / (1024L * 1024L))
+                        .append(" MiB available / ")
+                        .append(runtimeSnapshot.totalRamBytes / (1024L * 1024L))
+                        .append(" MiB total\n")
                     append("Model: ").append(_uiState.value.activeModel?.name ?: "Unknown").append('\n')
                     append("GPU: ").append(_uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" }).append('\n')
                     append("Backend: ").append(_uiState.value.backendInfo.ifBlank { "Unavailable" }).append('\n')
@@ -320,6 +332,9 @@ class SettingsViewModel @Inject constructor(
                     modelSha256 = _uiState.value.activeModel?.sha256.orEmpty(),
                     modelSizeBytes = _uiState.value.activeModel?.sizeBytes ?: 0L,
                     contextSize = settingsRepository.contextSize,
+                    thermalStatus = runtimeSnapshot.thermalStatus,
+                    totalRamBytes = runtimeSnapshot.totalRamBytes,
+                    availableRamBytes = runtimeSnapshot.availableRamBytes,
                     modelName = _uiState.value.activeModel?.name ?: "Unknown",
                     gpu = _uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" },
                     backend = _uiState.value.backendInfo.ifBlank { "Unavailable" },

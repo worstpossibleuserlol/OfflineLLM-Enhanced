@@ -517,6 +517,13 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
+                                "Thermal " + record.thermalStatus + " · RAM " +
+                                    (record.availableRamBytes / (1024L * 1024L)) + " / " +
+                                    (record.totalRamBytes / (1024L * 1024L)) + " MiB available",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
                                 record.backend + " · " + java.text.SimpleDateFormat(
                                     "yyyy-MM-dd HH:mm",
                                     java.util.Locale.getDefault()
