@@ -293,6 +293,12 @@ class SettingsViewModel @Inject constructor(
                         _uiState.value.backendInfo
                     )
                 }
+                // Fetch the physical-device and driver report at benchmark time;
+                // Settings initialization may still be collecting it asynchronously.
+                val gpuDriverInfo = withContext(Dispatchers.IO) {
+                    modelManager.getGpuDriverInfo()
+                }
+                _uiState.update { it.copy(gpuDriverInfo = gpuDriverInfo) }
                 val nativeResult = withContext(Dispatchers.IO) {
                     modelManager.runBenchmark(
                         promptTokens = 128,
@@ -313,7 +319,7 @@ class SettingsViewModel @Inject constructor(
                         .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
                     append("Vulkan feature version: ").append(vulkanVersion).append('\n')
                     append("Vulkan physical device / raw driver: ")
-                        .append(_uiState.value.gpuDriverInfo.ifBlank { "not available" }).append('\n')
+                        .append(gpuDriverInfo.ifBlank { "not available" }).append('\n')
                     append("Thermal state: ").append(runtimeSnapshot.thermalStatus).append('\n')
                     append("RAM at benchmark start: ")
                         .append(runtimeSnapshot.availableRamBytes / (1024L * 1024L))
@@ -335,7 +341,7 @@ class SettingsViewModel @Inject constructor(
                     androidRelease = Build.VERSION.RELEASE,
                     apiLevel = Build.VERSION.SDK_INT,
                     vulkanVersion = vulkanVersion,
-                    gpuDriverInfo = _uiState.value.gpuDriverInfo,
+                    gpuDriverInfo = gpuDriverInfo,
                     modelSha256 = _uiState.value.activeModel?.sha256.orEmpty(),
                     modelSizeBytes = _uiState.value.activeModel?.sizeBytes ?: 0L,
                     contextSize = settingsRepository.contextSize,
