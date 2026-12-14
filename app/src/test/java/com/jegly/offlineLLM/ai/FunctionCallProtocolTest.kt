@@ -112,6 +112,76 @@ class FunctionCallProtocolTest {
     }
 
     @Test
+    fun boundedIntegerRangesAreEncodedAsExactGrammarAlternatives() {
+        val bounded = FunctionToolSpec(
+            "set_level",
+            "Set a level in the permitted range.",
+            Json.parseToJsonElement(
+                """{"type":"object","properties":{"level":{"type":"integer","minimum":2,"maximum":6,"multipleOf":2}},"required":["level"],"additionalProperties":false}"""
+            ).jsonObject
+        )
+        val grammar = FunctionCallProtocol.grammarFor(listOf(bounded))
+        assertTrue(grammar.contains("\"2\" | \"4\" | \"6\""))
+        assertNotNull(
+            FunctionCallProtocol.parseAndValidate(
+                """{"name":"set_level","arguments":{"level":4}}""",
+                listOf(bounded)
+            )
+        )
+        assertNull(
+            FunctionCallProtocol.parseAndValidate(
+                """{"name":"set_level","arguments":{"level":8}}""",
+                listOf(bounded)
+            )
+        )
+    }
+
+    @Test
+    fun objectPropertyCountBoundsRestrictGeneratedShapes() {
+        val constrained = FunctionToolSpec(
+            "profile",
+            "Create a profile.",
+            Json.parseToJsonElement(
+                """{"type":"object","properties":{"name":{"type":"string"},"age":{"type":"integer"},"city":{"type":"string"}},"required":["name"],"minProperties":2,"maxProperties":2,"additionalProperties":false}"""
+            ).jsonObject
+        )
+        val grammar = FunctionCallProtocol.grammarFor(listOf(constrained))
+        assertTrue(grammar.contains("\"name\""))
+        assertFalse(grammar.contains("\"age\" ws \":\" ws integer") &&
+            grammar.contains("\"city\" ws \":\" ws schema_"))
+        assertNotNull(
+            FunctionCallProtocol.parseAndValidate(
+                """{"name":"A","age":10}""",
+                emptyList()
+            ) ?: run {
+                // Parse/validation always uses the registered outer function-call envelope.
+                FunctionCallProtocol.parseAndValidate(
+                    """{"name":"profile","arguments":{"name":"A","age":10}}""",
+                    listOf(constrained)
+                )
+            }
+        )
+        assertNull(
+            FunctionCallProtocol.parseAndValidate(
+                """{"name":"profile","arguments":{"name":"A"}}""",
+                listOf(constrained)
+            )
+        )
+    }
+
+    @Test
+    fun openEndedNumericRangesAreRejectedInsteadOfWeakeningGrammar() {
+        val unbounded = FunctionToolSpec(
+            "counter",
+            "Increment a counter.",
+            Json.parseToJsonElement(
+                """{"type":"object","properties":{"value":{"type":"integer","minimum":1}},"required":["value"],"additionalProperties":false}"""
+            ).jsonObject
+        )
+        assertTrue(runCatching { FunctionCallProtocol.grammarFor(listOf(unbounded)) }.isFailure)
+    }
+
+    @Test
     fun grammarGenerationIsDeterministicAndThreadSafeUnderRepeatedLoad() {
         val expected = FunctionCallProtocol.grammarFor(tools)
         val pool = Executors.newFixedThreadPool(8)
