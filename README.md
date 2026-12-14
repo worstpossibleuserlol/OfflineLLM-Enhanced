@@ -15,9 +15,9 @@
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-546E7A)](https://developer.android.com/ndk/guides/abis)
 [![llama.cpp](https://img.shields.io/badge/Runtime-llama.cpp-222222)](https://github.com/ggml-org/llama.cpp)
 [![Apache 2.0](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
-[![Development](https://img.shields.io/badge/Status-active%20development-orange)](docs/FEATURE_IMPLEMENTATION_STATUS.md)
+[![Development](https://img.shields.io/badge/Status-active%20development-orange)](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/FEATURE_IMPLEMENTATION_STATUS.md)
 
-**[Source project](https://github.com/jegly/OfflineLLM) · [Enhanced development branch](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/tree/feature/offline-multimodal-voice-rag) · [Actions](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions) · [Roadmap](docs/ROADMAP.md) · [Implementation status](docs/FEATURE_IMPLEMENTATION_STATUS.md)**
+**[Source project](https://github.com/jegly/OfflineLLM) · [Enhanced development branch](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/tree/feature/offline-multimodal-voice-rag) · [Actions](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions) · [Roadmap](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/ROADMAP.md) · [Implementation status](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/FEATURE_IMPLEMENTATION_STATUS.md)**
 
 </div>
 
@@ -58,7 +58,6 @@ The following work is present in the active feature branch; it should not be ass
 
 ## 📱 Screenshots
 
-<text></text>
 <div align="center">
   <img src="Screenshots/01_Welcome.png" alt="Welcome screen" width="31%" />
   <img src="Screenshots/03_Chat_Empty.png" alt="Chat screen" width="31%" />
@@ -122,13 +121,13 @@ The debug APK is generated under `app/build/outputs/apk/debug/`. The CI artifact
 
 | Document | What it covers |
 |---|---|
-| [Architecture](docs/ARCHITECTURE.md) | Modules, data flow and native runtime |
-| [Roadmap](docs/ROADMAP.md) | Planned and in-progress work |
-| [Implementation status](docs/FEATURE_IMPLEMENTATION_STATUS.md) | What is present, limited or experimental |
-| [Release checklist](docs/RELEASE_CHECKLIST.md) | Evidence required before a public release |
-| [Changelog](CHANGELOG.md) | Notable project changes |
-| [Contributing](CONTRIBUTING.md) | Development and verification expectations |
-| [Security](SECURITY.md) | Reporting security issues |
+| [Architecture](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/ARCHITECTURE.md) | Modules, data flow and native runtime |
+| [Roadmap](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/ROADMAP.md) | Planned and in-progress work |
+| [Implementation status](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/FEATURE_IMPLEMENTATION_STATUS.md) | What is present, limited or experimental |
+| [Release checklist](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/RELEASE_CHECKLIST.md) | Evidence required before a public release |
+| [Changelog](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/CHANGELOG.md) | Notable project changes |
+| [Contributing](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/CONTRIBUTING.md) | Development and verification expectations |
+| [Security](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/SECURITY.md) | Reporting security issues |
 
 ## 🤝 Credits
 
@@ -136,7 +135,7 @@ This project builds on **[jegly/OfflineLLM](https://github.com/jegly/OfflineLLM)
 
 Key components include [llama.cpp](https://github.com/ggml-org/llama.cpp), [Jetpack Compose](https://developer.android.com/jetpack/compose), [Apache PDFBox Android](https://github.com/TomRoush/PdfBox-Android), [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) and [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers).
 
-Retain required upstream and third-party notices. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES/).
+Retain required upstream and third-party notices. See [LICENSE](LICENSE) and the applicable component licences.
 
 ---
 
@@ -144,6 +143,6 @@ Retain required upstream and third-party notices. See [LICENSE](LICENSE) and [TH
 
 **Local by default. Transparent about limitations. Built to be tested.**
 
-[Report a bug](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/issues/new?template=feature_request.yml) · [View the roadmap](docs/ROADMAP.md)
+[Report a bug](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/issues/new) · [Request a feature](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/issues/new) · [View the roadmap](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/blob/feature/offline-multimodal-voice-rag/docs/ROADMAP.md)
 
 </div>
