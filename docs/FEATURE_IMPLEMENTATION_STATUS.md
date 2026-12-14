@@ -84,3 +84,8 @@ Required native toolchain follows upstream: Android SDK API 37, NDK 27.2.1247901
 ## Latest build diagnosis
 
 The Android SDK/toolchain setup now completes and Gradle reaches KSP. The first application build stops in Hilt because its transitive Kotlin metadata reader only accepts metadata through 2.4.0 while the project compiler emits 2.5.0. The KSP configuration now explicitly includes the matching `org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0` reader, following the Dagger/Hilt compatibility workaround. A fresh CI build is required to confirm the fix and reveal any subsequent Kotlin/native issues.
+
+
+### Native metadata memory management
+
+- GGUF metadata reads now own and release the native `gguf_context` through `Closeable`/`use`. Both model load and model registration close metadata contexts deterministically rather than leaking one context per read.

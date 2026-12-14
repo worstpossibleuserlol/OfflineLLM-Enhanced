@@ -299,10 +299,11 @@ class ModelManager(
         var contextSize = 2048
         var chatTemplate = ""
         try {
-            val reader = GGUFReader()
-            reader.load(file.absolutePath)
-            contextSize = reader.getContextSize()?.toInt() ?: 2048
-            chatTemplate = reader.getChatTemplate() ?: ""
+            GGUFReader().use { reader ->
+                reader.load(file.absolutePath)
+                contextSize = reader.getContextSize()?.toInt() ?: 2048
+                chatTemplate = reader.getChatTemplate() ?: ""
+            }
         } catch (_: Exception) {}
 
         val modelInfo = ModelInfo(
