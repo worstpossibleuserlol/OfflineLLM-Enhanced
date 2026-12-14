@@ -1,6 +1,7 @@
 package com.jegly.offlineLLM.ui.screens
 
 import android.app.Application
+import android.os.Build
 import android.net.Uri
 import android.widget.Toast
 import android.provider.OpenableColumns
@@ -81,6 +82,8 @@ data class SettingsUiState(
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.0f,
     val multimodalProjectorPath: String = "",
+    val isBenchmarkRunning: Boolean = false,
+    val benchmarkResult: String? = null,
 )
 
 @HiltViewModel
@@ -223,6 +226,48 @@ class SettingsViewModel @Inject constructor(
         _uiState.update { it.copy(sensitiveDataAccessibilityEnabled = enabled) }
     }
 
+
+    fun runOnDeviceBenchmark() {
+        if (_uiState.value.activeModel == null) {
+            _uiState.update { it.copy(benchmarkResult = "Select and load a model before benchmarking.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBenchmarkRunning = true, benchmarkResult = null) }
+            try {
+                val nativeResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    modelManager.runBenchmark(
+                        promptTokens = 128,
+                        generationTokens = 32,
+                        parallelSequences = 1,
+                        repetitions = 2
+                    )
+                }
+                val device = listOf(Build.MANUFACTURER, Build.MODEL)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
+                val report = buildString {
+                    append("Device: ").append(device).append('\n')
+                    append("SoC: ").append(soc).append('\n')
+                    append("Model: ").append(_uiState.value.activeModel?.name ?: "Unknown").append('\n')
+                    append("GPU: ").append(_uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" }).append('\n')
+                    append("Backend: ").append(_uiState.value.backendInfo.ifBlank { "Unavailable" }).append('\n')
+                    append("Test: 128 prompt tokens / 32 generation tokens / 2 repetitions\n\n")
+                    append(nativeResult)
+                    append("\n\nThis is a measurement from this device and selected backend, not a cross-device ranking.")
+                }
+                _uiState.update { it.copy(isBenchmarkRunning = false, benchmarkResult = report) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBenchmarkRunning = false,
+                        benchmarkResult = "Benchmark failed: " + (e.message ?: "unknown error")
+                    )
+                }
+            }
+        }
+    }
 
     fun setTtsSpeechRate(value: Float) {
         val safe = value.coerceIn(0.5f, 2.0f)

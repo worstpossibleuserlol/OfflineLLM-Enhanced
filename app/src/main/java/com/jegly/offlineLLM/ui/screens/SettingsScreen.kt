@@ -423,6 +423,35 @@ fun SettingsScreen(
                     }
                 }
             }
+            HorizontalDivider()
+            SectionHeader("On-device benchmark")
+            Text(
+                "Runs a short llama.cpp prompt/decode benchmark using the currently loaded model and selected backend. It does not switch CPU/GPU modes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = { viewModel.runOnDeviceBenchmark() },
+                enabled = !uiState.isBenchmarkRunning && uiState.activeModel != null,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (uiState.isBenchmarkRunning) "Benchmark running…" else "Run device benchmark")
+            }
+            if (uiState.isBenchmarkRunning) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            uiState.benchmarkResult?.let { report ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SelectionContainer {
+                        Text(
+                            report,
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
             Button(onClick = { importModelLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.FileOpen, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                 Text("Import GGUF Model")

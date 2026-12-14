@@ -291,5 +291,32 @@ class InferenceEngine {
         }
     }
 
+    /**
+     * Runs the pinned llama.cpp benchmark on the already-loaded model/backend.
+     * The call is serialized with generation and never changes GPU settings.
+     */
+    suspend fun runBenchmark(
+        promptTokens: Int = 128,
+        generationTokens: Int = 32,
+        parallelSequences: Int = 1,
+        repetitions: Int = 2
+    ): String {
+        require(promptTokens in 16..512) { "Prompt benchmark size must be 16–512 tokens." }
+        require(generationTokens in 8..256) { "Generation benchmark size must be 8–256 tokens." }
+        require(parallelSequences == 1) { "Mobile benchmark currently supports one sequence." }
+        require(repetitions in 1..5) { "Benchmark repetitions must be 1–5." }
+        check(isModelLoaded.get()) { "Load a model before running the benchmark." }
+        check(!generationReserved.get() && !isGenerating) {
+            "Stop the active response before running a benchmark."
+        }
+        return nativeMutex.withLock {
+            check(isModelLoaded.get()) { "Model was unloaded before the benchmark started." }
+            check(!generationReserved.get() && !isGenerating) {
+                "A response started before the benchmark could acquire the native runtime."
+            }
+            instance.benchModel(promptTokens, generationTokens, parallelSequences, repetitions)
+        }
+    }
+
     fun isReady(): Boolean = isModelLoaded.get() && !isGenerating
 }

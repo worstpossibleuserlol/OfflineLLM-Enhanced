@@ -294,6 +294,18 @@ class ModelManager(
         return inferenceEngine.getBackendInfo()
     }
 
+    suspend fun runBenchmark(
+        promptTokens: Int = 128,
+        generationTokens: Int = 32,
+        parallelSequences: Int = 1,
+        repetitions: Int = 2
+    ): String = inferenceEngine.runBenchmark(
+        promptTokens = promptTokens,
+        generationTokens = generationTokens,
+        parallelSequences = parallelSequences,
+        repetitions = repetitions
+    )
+
     suspend fun unloadModel() {
         inferenceEngine.unloadModel()
         _modelState.value = ModelState.NotLoaded
