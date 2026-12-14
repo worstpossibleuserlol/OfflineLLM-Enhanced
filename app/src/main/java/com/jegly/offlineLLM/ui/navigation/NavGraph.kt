@@ -1,5 +1,8 @@
 package com.jegly.offlineLLM.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -39,7 +42,13 @@ fun NavGraph(
             )
         }
 
-        composable(Routes.Settings.route) {
+        composable(
+            route = Routes.Settings.route,
+            enterTransition = { fadeIn(animationSpec = tween(durationMillis = 260)) },
+            exitTransition = { fadeOut(animationSpec = tween(durationMillis = 160)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(durationMillis = 220)) },
+            popExitTransition = { fadeOut(animationSpec = tween(durationMillis = 160)) },
+        ) {
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToAbout = { navController.navigate(Routes.About.route) },

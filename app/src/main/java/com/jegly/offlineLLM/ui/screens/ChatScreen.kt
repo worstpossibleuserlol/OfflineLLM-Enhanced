@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -147,6 +146,16 @@ fun ChatScreen(
         }
     }
 
+    val displayMessages = remember(uiState.messages, searchQuery) {
+        if (searchQuery.isBlank()) uiState.messages
+        else uiState.messages.filter { it.content.contains(searchQuery, ignoreCase = true) }
+    }
+    val scrollTargetIndex = when {
+        uiState.isGenerating -> displayMessages.size
+        uiState.messages.isEmpty() -> 0
+        else -> displayMessages.lastIndex
+    }
+
     val isAtBottom by remember {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()
@@ -171,12 +180,9 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(uiState.messages.size, uiState.partialResponse) {
-        if (autoScrollEnabled) {
-            val totalItems = uiState.messages.size + (if (uiState.isGenerating) 1 else 0)
-            if (totalItems > 0) {
-                listState.scrollToItem(totalItems - 1)
-            }
+    LaunchedEffect(scrollTargetIndex, uiState.partialResponse, uiState.isGenerating, autoScrollEnabled) {
+        if (autoScrollEnabled && scrollTargetIndex >= 0) {
+            listState.scrollToItem(scrollTargetIndex)
         }
     }
 
@@ -336,10 +342,6 @@ fun ChatScreen(
                         },
                     )
                 }
-
-                // Filter messages by search
-                val displayMessages = if (searchQuery.isBlank()) uiState.messages
-                    else uiState.messages.filter { it.content.contains(searchQuery, ignoreCase = true) }
 
                 LazyColumn(
                     modifier = Modifier

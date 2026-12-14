@@ -146,16 +146,26 @@ jobs:
             # into libsmollm.so, so a separate libwhisper.so is not expected.
           done
 
-      - name: Upload debug and unsigned release APKs
+      - name: Stage the single installable debug APK
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_apk="app/build/outputs/apk/debug/app-debug.apk"
+          output_dir="app/build/outputs/distribution"
+          output_apk="$output_dir/OfflineLLM_Enhanced.apk"
+          test -s "$source_apk"
+          mkdir -p "$output_dir"
+          cp "$source_apk" "$output_apk"
+          test -s "$output_apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$output_apk" |
+            grep -F "package: name='com.jegly.offlineLLM'"
+
+      - name: Upload one APK only
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: offlinellm-enhanced-android-apks
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            smollm/build/outputs/apk/androidTest/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/debug/*.apk.sha256
-            app/build/outputs/apk/release/*.apk.sha256
+          name: OfflineLLM_Enhanced
+          path: app/build/outputs/distribution/OfflineLLM_Enhanced.apk
           if-no-files-found: error
           retention-days: 14
