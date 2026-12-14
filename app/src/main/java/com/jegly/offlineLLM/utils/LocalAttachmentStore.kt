@@ -256,9 +256,11 @@ class LocalAttachmentStore(private val context: Context) {
             throw e
         }
 
-        val extractedText = if (kind in setOf("document", "image")) {
-            DocumentTextExtractor.extract(destination)
-        } else null
+        val extractedText = when (kind) {
+            "image" -> DocumentTextExtractor.extractImage(destination)
+            "document" -> DocumentTextExtractor.extract(destination)
+            else -> null
+        }
         val textIndexed = !extractedText.isNullOrBlank()
         val details = when {
             kind == "image" && textIndexed ->
@@ -394,7 +396,7 @@ object DocumentTextExtractor {
      * OCRs a single raster image locally with strict input and bitmap-size bounds.
      * This extracts readable text only; it does not describe objects or scenes.
      */
-    private fun extractImage(file: File): String? {
+    internal fun extractImage(file: File): String? {
         if (file.length() > ImageOcrPolicy.MAX_FILE_BYTES) return null
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
