@@ -116,7 +116,7 @@ fun ChatScreen(
     var inputText by rememberSaveable { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<com.jegly.offlineLLM.data.local.entities.Message?>(null) }
     var editTarget by remember { mutableStateOf<com.jegly.offlineLLM.data.local.entities.Message?>(null) }
-    var editText by rememberSaveable { mutableStateOf(\"\") }
+    var editText by rememberSaveable { mutableStateOf("") }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
