@@ -369,10 +369,17 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
 
     private fun queryName(uri: Uri): String {
         val resolver = getApplication<Application>().contentResolver
-        return resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        val displayName: String? = resolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
             val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (column >= 0 && cursor.moveToFirst()) cursor.getString(column).orEmpty() else ""
+            if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
         }
+        return displayName.orEmpty()
     }
 
     private fun copyUriAtomically(uri: Uri, destination: File, minimumBytes: Long, maximumBytes: Long) {

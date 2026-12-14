@@ -39,7 +39,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,8 +56,8 @@ fun SpeechStudioScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var language by rememberSaveable { mutableStateOf("auto") }
-    var speed by rememberSaveable { mutableStateOf(1.0f) }
+    var language by remember { mutableStateOf("auto") }
+    var speed by remember { mutableStateOf(1.0f) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
 
     DisposableEffect(Unit) {
