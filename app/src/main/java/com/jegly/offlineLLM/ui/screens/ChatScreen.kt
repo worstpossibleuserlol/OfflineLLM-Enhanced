@@ -527,6 +527,34 @@ fun ChatScreen(
             }
         )
     }
+
+    uiState.pendingFunctionCall?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { viewModel.respondToFunctionCall(false) },
+            title = { Text("Approve local function call?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Function: " + pending.name, style = MaterialTheme.typography.titleSmall)
+                    Text("Arguments: " + pending.arguments.toString(), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "This runs only on this device. No function runs until you approve it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.respondToFunctionCall(true) }) {
+                    Text("Approve and run")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.respondToFunctionCall(false) }) {
+                    Text("Deny")
+                }
+            }
+        )
+    }
 }
 
 @Composable
