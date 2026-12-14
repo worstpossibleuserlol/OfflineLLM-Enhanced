@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -61,6 +62,23 @@ class LocalAttachmentStore(private val context: Context) {
         fun decodeAttachments(rawJson: String): List<StoredAttachment> =
             runCatching { attachmentJson.decodeFromString<List<StoredAttachment>>(rawJson) }
                 .getOrDefault(emptyList())
+
+        /**
+         * Chat JSON exports carry metadata, not attachment bytes. Preserve the
+         * descriptive fields on restore, but never trust a path supplied by an
+         * archive or reuse an ID that could match a file already on this device.
+         */
+        fun unavailableAttachmentsForRestore(rawJson: String): String {
+            val unavailable = decodeAttachments(rawJson).map { attachment ->
+                attachment.copy(
+                    id = UUID.randomUUID().toString(),
+                    relativePath = "",
+                    details = "Referenced by a chat backup; the original file was not included. Reattach it to use it.",
+                    isTextIndexed = false
+                )
+            }
+            return attachmentJson.encodeToString(unavailable)
+        }
 
         /**
          * Resolve only files in attachments/<attachment-id>/<safe-name>.

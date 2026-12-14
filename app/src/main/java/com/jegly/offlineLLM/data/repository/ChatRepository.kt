@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.jegly.offlineLLM.utils.LocalAttachmentStore
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -156,7 +157,7 @@ class ChatRepository @Inject constructor(
                             role = msg.role,
                             content = msg.content,
                             timestamp = msg.timestamp,
-                            attachmentsJson = msg.attachmentsJson
+                            attachmentsJson = LocalAttachmentStore.unavailableAttachmentsForRestore(msg.attachmentsJson)
                         )
                     )
                 }

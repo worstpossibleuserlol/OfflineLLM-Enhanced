@@ -3,7 +3,9 @@ package com.jegly.offlineLLM.utils
 import java.io.File
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
+import kotlinx.serialization.encodeToString
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
@@ -56,3 +58,19 @@ class LocalAttachmentStoreTest {
         )
     }
 }
+
+    @Test
+    fun restoredAttachmentMetadataCannotReferToAnExistingLocalFile() {
+        val id = UUID.randomUUID().toString()
+        val original = attachment(id, "attachments/$id/safe.pdf").copy(isTextIndexed = true)
+        val raw = kotlinx.serialization.json.Json.encodeToString(listOf(original))
+
+        val restored = LocalAttachmentStore.decodeAttachments(
+            LocalAttachmentStore.unavailableAttachmentsForRestore(raw)
+        ).single()
+
+        assertEquals("", restored.relativePath)
+        assertTrue(!restored.isTextIndexed)
+        assertNotEquals(id, restored.id)
+        assertTrue(restored.details.contains("original file was not included"))
+    }

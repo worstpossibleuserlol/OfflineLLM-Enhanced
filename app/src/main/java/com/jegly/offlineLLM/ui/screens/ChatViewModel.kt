@@ -169,12 +169,13 @@ class ChatViewModel @Inject constructor(
                 LocalAttachmentStore.decodeAttachments(message.attachmentsJson)
             }
         }
-        val referencedIds = savedAttachments.mapTo(mutableSetOf()) { it.id }
-        val indexableIds = savedAttachments.mapNotNullTo(mutableSetOf()) { attachment ->
-            runCatching {
-                attachmentStore.fileFor(attachment).takeIf { it.isFile }?.let { attachment.id }
-            }.getOrNull()
+        val validAttachments = savedAttachments.filter { attachment ->
+            runCatching { attachmentStore.fileFor(attachment).isFile }.getOrDefault(false)
         }
+        val referencedIds = validAttachments.mapTo(mutableSetOf()) { it.id }
+        val indexableIds = validAttachments
+            .filter { it.kind == "document" && it.isTextIndexed }
+            .mapTo(mutableSetOf()) { it.id }
 
         attachmentStore.cleanupUnreferenced(referencedIds)
         knowledgeBase.retainSources(indexableIds)
