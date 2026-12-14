@@ -47,6 +47,44 @@ class ModelImportPolicyTest {
     }
 
     @Test
+    fun atomicallyReplacesOnlyFromAStagedFileInTheSameDirectory() {
+        val directory = temporaryFolder.newFolder("atomic-models")
+        val staged = File(directory, ".model-stage.part").apply { writeText("new verified model") }
+        val destination = File(directory, "bundled.gguf").apply { writeText("old partial model") }
+
+        ModelImportPolicy.atomicReplaceStagedFile(staged, destination)
+
+        assertEquals("new verified model", destination.readText())
+        assertFalse(staged.exists())
+    }
+
+    @Test
+    fun rejectsEmptyOrOutOfDirectoryStagedFilesWithoutChangingDestination() {
+        val directory = temporaryFolder.newFolder("atomic-models")
+        val outside = temporaryFolder.newFolder("outside")
+        val destination = File(directory, "bundled.gguf").apply { writeText("keep this") }
+        val escapedStage = File(outside, "staged.part").apply { writeText("new data") }
+
+        try {
+            ModelImportPolicy.atomicReplaceStagedFile(escapedStage, destination)
+            throw AssertionError("Expected an out-of-directory staged file to be rejected.")
+        } catch (_: IllegalArgumentException) {
+            // Expected: file publication must stay within the private model directory.
+        }
+        assertEquals("keep this", destination.readText())
+        assertTrue(escapedStage.exists())
+
+        val emptyStage = File(directory, "empty.part").apply { createNewFile() }
+        try {
+            ModelImportPolicy.atomicReplaceStagedFile(emptyStage, destination)
+            throw AssertionError("Expected an empty staged file to be rejected.")
+        } catch (_: IllegalArgumentException) {
+            // Expected: empty model files must never replace an existing asset.
+        }
+        assertEquals("keep this", destination.readText())
+    }
+
+    @Test
     fun comparesOnlyValidSha256Fingerprints() {
         val hash = "a".repeat(64)
         assertTrue(ModelImportPolicy.hasSameFingerprint(hash, hash.uppercase()))
