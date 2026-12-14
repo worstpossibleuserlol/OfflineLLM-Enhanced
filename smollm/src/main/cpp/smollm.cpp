@@ -173,6 +173,21 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_loadModel(JNIEnv* env, jobject thiz, jst
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_jegly_offlineLLM_smollm_SmolLM_setGrammar(JNIEnv* env, jobject, jlong modelPtr, jstring grammarString) {
+    auto* llmInference = reinterpret_cast<LLMInference*>(modelPtr);
+    const char* grammar = env->GetStringUTFChars(grammarString, nullptr);
+    if (grammar == nullptr) return;
+    try {
+        llmInference->setGrammar(grammar);
+    } catch (const std::exception& error) {
+        env->ReleaseStringUTFChars(grammarString, grammar);
+        env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"), error.what());
+        return;
+    }
+    env->ReleaseStringUTFChars(grammarString, grammar);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_jegly_offlineLLM_smollm_SmolLM_addChatMessage(JNIEnv* env, jobject thiz, jlong modelPtr, jstring message,
                                                  jstring role) {
     jboolean    isCopy       = true;

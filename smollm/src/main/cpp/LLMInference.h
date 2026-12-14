@@ -15,6 +15,7 @@ public:
                    int nThreadsBatch = -1, bool kvCacheQ8 = false,
                    const char *mmprojPath = "");
     void addChatMessage(const char *message, const char *role);
+    void setGrammar(const char *grammar);
     float getResponseGenerationTime() const;
     int getContextSizeUsed() const;
     void startCompletion(const char *query);
@@ -42,6 +43,11 @@ private:
     std::string _cacheResponseTokens;
     const char *_chatTemplate = nullptr;
     bool _storeChats = true;
+    float _temperature = 0.7f;
+    float _topP = 0.9f;
+    float _minP = 0.1f;
+    float _repeatPenalty = 1.1f;
+    int _topK = 40;
     std::string _assistantRole = "assistant";
     // Length of the templated conversation prefix already fed to the KV cache.
     // Each turn only tokenizes/decodes formatted[_prevLen..new_len) instead of

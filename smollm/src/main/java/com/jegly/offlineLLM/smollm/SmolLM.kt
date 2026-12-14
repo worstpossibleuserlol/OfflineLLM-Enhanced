@@ -129,6 +129,12 @@ class SmolLM {
      * Generic method to add a message with a specific role.
      * Essential for models like Gemma that use "model" instead of "assistant".
      */
+    fun setGrammar(grammar: String) {
+        verifyHandle()
+        require(grammar.length <= 32_768) { "Grammar exceeds 32 KiB." }
+        setGrammar(nativePtr, grammar)
+    }
+
     fun addChatMessage(role: String, message: String) {
         verifyHandle()
         addChatMessage(nativePtr, message, role)
@@ -220,6 +226,7 @@ class SmolLM {
 
     private external fun getGpuDeviceName(): String
     private external fun getBackendReport(): String
+    private external fun setGrammar(modelPtr: Long, grammar: String)
     private external fun addChatMessage(modelPtr: Long, message: String, role: String)
     private external fun getResponseGenerationSpeed(modelPtr: Long): Float
     private external fun getContextSizeUsed(modelPtr: Long): Int

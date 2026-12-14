@@ -66,6 +66,7 @@ class InferenceEngine {
         onError: (Exception) -> Unit,
         onPerformanceUpdate: (Float) -> Unit = {},
         mediaInputs: List<SmolLM.MediaInput> = emptyList(),
+        grammar: String = "",
     ) {
         stateLock.withLock {
             loadJob?.cancel()
@@ -178,7 +179,8 @@ class InferenceEngine {
                     var tokensSinceLastEmit = 0
 
                     val (duration, finalSpeed, contextLengthUsed) = nativeMutex.withLock {
-                        val duration = measureTime {
+                        instance.setGrammar(grammar)
+                        val duration = try { measureTime {
                             instance.getResponseAsFlow(query, mediaInputs).collect { piece ->
                                 if (stopRequested) return@collect
 
@@ -206,6 +208,8 @@ class InferenceEngine {
                                     }
                                 }
                             }
+                        } } finally {
+                            instance.setGrammar("")
                         }
                         Triple(
                             duration,

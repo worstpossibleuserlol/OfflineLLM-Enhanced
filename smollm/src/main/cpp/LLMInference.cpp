@@ -202,31 +202,13 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
              mtmd_support_vision(_mtmd), mtmd_support_audio(_mtmd));
     }
 
-    llama_sampler_chain_params sampler_params = llama_sampler_chain_default_params();
-    sampler_params.no_perf = true;
-    _sampler = llama_sampler_chain_init(sampler_params);
+    _temperature = temperature;
+    _topP = topP;
+    _minP = minP;
+    _repeatPenalty = repeatPenalty;
+    _topK = topK;
+    setGrammar("");
 
-    if (repeatPenalty > 1.0f) {
-        // n_vocab is a new leading argument on this sampler upstream.
-        const int32_t nVocab = llama_vocab_n_tokens(llama_model_get_vocab(_model));
-        llama_sampler_chain_add(_sampler,
-                                llama_sampler_init_penalties(nVocab, 256, repeatPenalty, 0.0f, 0.0f));
-    }
-
-    if (topK > 0) {
-        llama_sampler_chain_add(_sampler, llama_sampler_init_top_k(topK));
-    }
-
-    if (topP < 1.0f) {
-        llama_sampler_chain_add(_sampler, llama_sampler_init_top_p(topP, 1));
-    }
-
-    if (minP > 0.0f) {
-        llama_sampler_chain_add(_sampler, llama_sampler_init_min_p(minP, 1));
-    }
-
-    llama_sampler_chain_add(_sampler, llama_sampler_init_temp(temperature));
-    llama_sampler_chain_add(_sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     _formattedMessages = std::vector<char>(llama_n_ctx(_ctx));
     _messages.clear();
@@ -262,6 +244,53 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
         }
         llama_memory_clear(llama_get_memory(_ctx), true);
     }
+}
+
+void
+LLMInference::setGrammar(const char * grammar) {
+    if (_model == nullptr) {
+        throw std::runtime_error("Cannot configure constrained decoding before loading a model.");
+    }
+    if (_sampler != nullptr) {
+        llama_sampler_free(_sampler);
+        _sampler = nullptr;
+    }
+
+    llama_sampler_chain_params samplerParams = llama_sampler_chain_default_params();
+    samplerParams.no_perf = true;
+    _sampler = llama_sampler_chain_init(samplerParams);
+    if (_sampler == nullptr) {
+        throw std::runtime_error("Could not create the llama.cpp sampler chain.");
+    }
+
+    const llama_vocab * vocab = llama_model_get_vocab(_model);
+    if (_repeatPenalty > 1.0f) {
+        const int32_t vocabSize = llama_vocab_n_tokens(vocab);
+        llama_sampler_chain_add(
+            _sampler,
+            llama_sampler_init_penalties(vocabSize, 256, _repeatPenalty, 0.0f, 0.0f)
+        );
+    }
+    if (_topK > 0) {
+        llama_sampler_chain_add(_sampler, llama_sampler_init_top_k(_topK));
+    }
+    if (_topP < 1.0f) {
+        llama_sampler_chain_add(_sampler, llama_sampler_init_top_p(_topP, 1));
+    }
+    if (_minP > 0.0f) {
+        llama_sampler_chain_add(_sampler, llama_sampler_init_min_p(_minP, 1));
+    }
+    if (grammar != nullptr && grammar[0] != '\0') {
+        llama_sampler * grammarSampler = llama_sampler_init_grammar(vocab, grammar, "root");
+        if (grammarSampler == nullptr) {
+            llama_sampler_free(_sampler);
+            _sampler = nullptr;
+            throw std::runtime_error("The supplied GBNF grammar is invalid.");
+        }
+        llama_sampler_chain_add(_sampler, grammarSampler);
+    }
+    llama_sampler_chain_add(_sampler, llama_sampler_init_temp(_temperature));
+    llama_sampler_chain_add(_sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 }
 
 void
