@@ -50,7 +50,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [x] Retry model loading on CPU after GPU-load failure.
 - [x] Record backend and device metadata with generation/benchmark history.
 - [x] Record Android release/API level and detected Vulkan feature version in on-device benchmark history.
-- [ ] Capture GPU driver version and publish a reproducible Mali/Adreno device matrix.
+- [x] Capture Vulkan physical-device name, vendor/device IDs and raw driverVersion metadata in benchmark history.
+- [ ] Publish a reproducible Mali/Adreno device matrix with measured performance and decoded vendor driver versions.
 - [ ] Integrate MLC-LLM as a real Android inference backend with a supported model import/convert path.
 - [ ] Integrate MNN as a real Android inference backend with operator/model-format compatibility reporting.
 - [ ] Introduce a runtime adapter contract only alongside working load/generate/cancel/unload implementations.
@@ -133,8 +134,10 @@ This roadmap separates source-integrated work from work that still needs native 
 - [ ] Add instrumented migration tests across supported Android versions.
 - [ ] Add offline-runtime tests with network disabled.
 - [ ] Add memory/thermal tests on low-, mid- and high-tier devices.
-- [x] Configure CI to run unit tests, build debug and unsigned release APKs, verify the package ID and upload APK artifacts.
-- [ ] Add signed release builds, APK checksums, dependency/license scanning and provenance.
+- [x] Configure CI to run unit tests and lint, build debug and unsigned minified release APKs, verify package metadata/native ABI libraries, and upload APK artifacts with SHA-256 checksums.
+- [x] Add a signed-release workflow that requires a persistent upload keystore, verifies the APK signature, and publishes a build manifest and checksum to a draft release.
+- [ ] Configure the four required GitHub Actions signing secrets and produce a signed draft release.
+- [ ] Add dependency/license scanning and stronger reproducible-build provenance.
 - [ ] Publish tested runtime/model/device compatibility tables.
 
 **Acceptance:** network activity is limited to a user-initiated feature; no model inference or document processing is sent to a cloud service.
