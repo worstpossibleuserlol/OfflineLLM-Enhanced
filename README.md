@@ -93,7 +93,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Retrieval | Local chunk index, lexical ranking and source-labelled excerpts |
 | Voice input | Android on-device speech recognizer when the device provides one |
 | Voice output | Existing Android TTS with speech-rate and pitch controls |
-| Assistants | Create, edit, select and delete encrypted system-prompt profiles |
+| Assistants | Create, edit, select, delete and JSON import/export for encrypted system-prompt profiles |
 | Diagnostics | SoC, ABI, RAM, Vulkan availability, backend and thermal report |
 | Benchmarks | Local generation throughput, duration, model and context history |
 | Multimodal | Experimental .mmproj import and mtmd image/audio path; videos sampled to JPEG keyframes |

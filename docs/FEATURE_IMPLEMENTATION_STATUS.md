@@ -53,6 +53,7 @@ This is a development fork of jegly/OfflineLLM. The Kotlin / Jetpack Compose app
 ### Assistant profiles and diagnostics
 
 - Custom assistant profiles store a name and system prompt in the encrypted settings store.
+- Assistant profiles can be exported to and imported from a bounded versioned JSON archive. Import merges unique profiles and generates new IDs to avoid replacing profiles referenced by existing chats.
 - Profiles can be created, edited, selected and deleted from the existing Settings UI. New conversations retain the selected profile; existing conversations keep their original system-prompt selection.
 - Local generation history stores recent observed tokens/second, duration, model identifier, backend and context usage.
 - A device diagnostics helper reports SoC, ABI list, RAM, Vulkan availability, registered backend and thermal state. Its Mali recommendation treats CPU as the baseline until the exact device/backend is benchmarked.

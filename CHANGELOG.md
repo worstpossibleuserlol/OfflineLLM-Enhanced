@@ -27,3 +27,8 @@ All entries describe this fork. Upstream release notes belong to [jegly/OfflineL
 ### Not included in this development snapshot
 
 - Scanned PDF OCR, video audio extraction, bundled ASR/TTS engines, semantic embedding RAG, MLC/MNN runtime adapters, LocalAI/network endpoints, persistent memory and agent/tool execution.
+
+
+### Added in the latest development work
+
+- Bounded, versioned JSON import/export for assistant profiles using the existing Settings screen. Imported profiles merge with existing entries and receive new IDs.

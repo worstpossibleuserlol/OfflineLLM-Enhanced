@@ -131,6 +131,14 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importChats(it) } }
 
+    val exportAssistantProfilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let { viewModel.exportAssistantProfiles(it) } }
+
+    val importAssistantProfilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importAssistantProfiles(it) } }
+
     var showClearDialog by remember { mutableStateOf(false) }
     var clearConfirmText by remember { mutableStateOf("") }
 
@@ -813,6 +821,33 @@ fun SettingsScreen(
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                 Text("Create assistant profile")
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { exportAssistantProfilesLauncher.launch("offlinellm_assistant_profiles.json") },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors()
+                ) {
+                    Icon(Icons.Filled.Upload, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                    Text("Export")
+                }
+                Button(
+                    onClick = { importAssistantProfilesLauncher.launch(arrayOf("application/json")) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors()
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                    Text("Import")
+                }
+            }
+            Text(
+                "Profile backups contain names and system prompts only. Imported profiles are merged as new entries; the file never replaces existing profile IDs.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (showAssistantProfileDialog) {
                 AlertDialog(
                     onDismissRequest = { showAssistantProfileDialog = false },

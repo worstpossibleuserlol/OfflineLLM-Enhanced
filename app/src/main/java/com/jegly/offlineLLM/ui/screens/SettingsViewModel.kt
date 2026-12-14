@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.ModelManager
 import com.jegly.offlineLLM.ai.AssistantProfile
+import com.jegly.offlineLLM.ai.AssistantProfileArchiveCodec
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
 import com.jegly.offlineLLM.data.repository.ChatRepository
 import com.jegly.offlineLLM.data.repository.ExportData
@@ -489,6 +490,66 @@ class SettingsViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Toast.makeText(application, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun exportAssistantProfiles(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val serialized = withContext(Dispatchers.IO) {
+                    AssistantProfileArchiveCodec.encode(settingsRepository.assistantProfiles)
+                }
+                val written = withContext(Dispatchers.IO) {
+                    val output = application.contentResolver.openOutputStream(uri)
+                        ?: throw IOException("The selected destination could not be opened.")
+                    output.use { it.write(serialized.toByteArray(Charsets.UTF_8)) }
+                    true
+                }
+                if (!written) throw IOException("The selected destination could not be opened.")
+                Toast.makeText(application, "Assistant profiles exported", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(application, "Profile export failed: \${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun importAssistantProfiles(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val serialized = withContext(Dispatchers.IO) {
+                    val input = application.contentResolver.openInputStream(uri)
+                        ?: throw IOException("The selected file could not be opened.")
+                    input.use { stream ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > AssistantProfileArchiveCodec.MAX_ARCHIVE_BYTES) {
+                                throw IOException("The profile archive exceeds the 2 MiB import limit.")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString(Charsets.UTF_8.name())
+                    }
+                }
+
+                val current = settingsRepository.assistantProfiles
+                val merged = AssistantProfileArchiveCodec.merge(serialized, current)
+                val importedCount = merged.size - current.size
+                settingsRepository.assistantProfiles = merged
+                _uiState.update { it.copy(assistantProfiles = merged) }
+                val message = if (importedCount == 0) {
+                    "All profiles in that archive are already present"
+                } else {
+                    "Imported $importedCount assistant profile(s)"
+                }
+                Toast.makeText(application, message, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(application, "Profile import failed: \${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
