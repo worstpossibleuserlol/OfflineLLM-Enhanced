@@ -14,6 +14,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import java.security.MessageDigest
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.UUID
 
 class ModelManager(
     private val context: Context,
@@ -37,9 +40,13 @@ class ModelManager(
     val modelState: StateFlow<ModelState> = _modelState
 
     suspend fun copyBundledModelIfNeeded(): Result<File> = withContext(Dispatchers.IO) {
+        var stagedFile: File? = null
         try {
             val assetModels = try {
-                context.assets.list("model")?.filter { it.endsWith(".gguf") } ?: emptyList()
+                context.assets.list("model")
+                    ?.filter { it.endsWith(".gguf", ignoreCase = true) }
+                    ?.sorted()
+                    ?: emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
@@ -48,34 +55,78 @@ class ModelManager(
                 return@withContext Result.failure(Exception("No bundled model found in assets/model/"))
             }
 
-            val assetFileName = assetModels.first()
-            val modelFile = File(modelsDir, assetFileName)
+            val assetFileName = ModelImportPolicy.sanitizeGgufFileName(assetModels.first())
+                ?: return@withContext Result.failure(Exception("Bundled model has an invalid filename."))
+            val modelFile = File(modelsDir, assetFileName).canonicalFile
+            require(modelFile.parentFile == modelsDir.canonicalFile) {
+                "Bundled model destination escaped the private models directory."
+            }
 
-            if (modelFile.exists()) {
-                registerModelIfNeeded(modelFile, isBundled = true)
+            // A previously copied bundled model is reused only after validating its
+            // GGUF header. A partial/corrupt file from an interrupted old copy is
+            // replaced only after the new staged copy passes validation.
+            if (modelFile.isFile && validateGGUF(modelFile)) {
+                val fingerprint = calculateSha256(modelFile)
+                registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
+                _copyProgress.value = 1f
                 return@withContext Result.success(modelFile)
             }
 
-            context.assets.open("model/$assetFileName").use { input ->
-                val totalSize = input.available().toLong()
-                modelFile.outputStream().use { output ->
-                    val buffer = ByteArray(8192)
-                    var copied = 0L
-                    var bytesRead: Int
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        copied += bytesRead
-                        if (totalSize > 0) {
-                            _copyProgress.value = copied.toFloat() / totalSize.toFloat()
+            stagedFile = File(modelsDir, ".bundled-model-${UUID.randomUUID()}.part")
+            val assetPath = "model/${assetModels.first()}"
+            val declaredLength = runCatching { context.assets.openFd(assetPath).length }.getOrNull()
+                ?.takeIf { it > 0L }
+            val digest = MessageDigest.getInstance("SHA-256")
+            var copied = 0L
+            context.assets.open(assetPath).use { input ->
+                FileOutputStream(stagedFile).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        if (modelsDir.usableSpace < 8L * 1024L * 1024L) {
+                            throw IOException("Bundled model copy stopped to preserve 8 MiB of free storage.")
+                        }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                        if (declaredLength != null) {
+                            _copyProgress.value =
+                                (copied.toDouble() / declaredLength.toDouble()).coerceIn(0.0, 1.0).toFloat()
                         }
                     }
+                    output.flush()
+                    output.fd.sync()
                 }
             }
+            if (declaredLength != null && copied != declaredLength) {
+                throw IOException("Bundled model copy was incomplete: copied $copied of $declaredLength bytes.")
+            }
+            if (!validateGGUF(stagedFile)) {
+                throw IOException("Bundled model asset does not contain a valid GGUF header.")
+            }
 
+            val fingerprint = digest.digest().joinToString("") { byte ->
+                "%02x".format(byte.toInt() and 0xff)
+            }
+            ModelImportPolicy.atomicReplaceStagedFile(stagedFile, modelFile)
+            stagedFile = null
+
+            val modelInfo = try {
+                registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
+            } catch (e: Exception) {
+                modelFile.delete()
+                throw e
+            }
             _copyProgress.value = 1f
-            registerModelIfNeeded(modelFile, isBundled = true)
             Result.success(modelFile)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            stagedFile?.delete()
+            _copyProgress.value = 0f
+            throw e
         } catch (e: Exception) {
+            stagedFile?.delete()
+            _copyProgress.value = 0f
             Result.failure(e)
         }
     }
