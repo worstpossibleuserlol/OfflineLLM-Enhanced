@@ -22,7 +22,7 @@
 
 > **This is a development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM).** It preserves the upstream Kotlin application, Jetpack Compose interface, Room persistence and llama.cpp runtime. The work here extends that app; it is not a replacement UI or an unrelated codebase.
 >
-> **Verification status (14 December 2026):** Recent CI runs exposed ONNX tensor validation and native-library packaging failures. The latest reliability commits address those issues, serialize ONNX session use against teardown, and add a deterministic interrupted-download/resume test. Check the live [Android CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the latest result; do not treat a pending run as a pass. No signed release or physical-device Mali/Adreno benchmark is claimed. The llama.cpp mtmd image/audio path remains experimental.
+> **Verification status (14 December 2026):** The feature branch contains expanded JVM regression coverage, benchmark CSV export, transactional TTS output, persistent download queuing and a CI workflow that runs tests plus debug and unsigned release APK builds. Check the live [Android CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the exact commit result; a queued or running check is not a pass. No signed release or physical-device Mali/Adreno compatibility matrix is claimed. The llama.cpp mtmd image/audio path remains experimental, and MLC-LLM/MNN inference backends are not yet integrated.
 
 ## ✦ Project overview
 
@@ -32,7 +32,7 @@ The upstream app already provides local GGUF model import, llama.cpp inference, 
 
 This fork adds or develops:
 
-- A public Hugging Face GGUF catalogue with explicit downloads, resumable partial files, ETag/Range continuation and integrity checks.
+- A public Hugging Face GGUF catalogue with a persistent 20-item download queue, explicit downloads, resumable partial files, ETag/Range continuation and integrity checks.
 - Multi-file attachment handling with private app storage, integrity metadata and bounded extraction.
 - Scanned-PDF OCR, optional ONNX sentence embeddings, local semantic/lexical hybrid retrieval and source-labelled excerpts.
 - Whisper.cpp transcription and Sherpa-ONNX VITS neural TTS workflows; model weights are imported separately by the user.
@@ -100,12 +100,12 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Voice | Whisper.cpp local transcription and Sherpa-ONNX VITS neural TTS in Speech Studio; model weights are user-imported |
 | Structured tools | Grammar-constrained JSON function calls, registered tools, runtime validation and explicit user approval |
 | Chat editing | Branch from a message and edit/regenerate a user turn; branch attachment bytes must be reattached |
-| Device benchmark | Settings runs a 128-token prompt / 32-token generation / 2-repetition benchmark and stores the result with device, SoC, GPU, backend and model metadata |
+| Device benchmark | Settings runs a 128-token prompt / 32-token generation / 2-repetition benchmark and stores device, SoC, GPU, backend, model hash/size and context metadata; history exports to CSV |
 | Assistants | Encrypted named profiles with bounded JSON import/export |
 | Memory | Opt-in user-authored notes in encrypted settings; edit/delete controls and a strict total prompt budget |
 | Diagnostics | Copyable device/model report plus a bounded local last-crash report; no automatic uploads or chat contents |
 | Live generation | Streaming response, live tokens/s metric, context-usage display and keep-screen-on only while generating |
-| Local tools | Explicit slash commands for tools, calculator, date and time; no shell or model-generated code execution |
+| Local tools | Explicit slash commands, user-approved function calls and a bounded audit history that excludes arguments/results; no shell or model-generated code execution |
 | Multimodal | Experimental mmproj/mtmd image and supported audio path; videos sampled into JPEG keyframes |
 | UI and identity | Retained upstream Jetpack Compose app UI with a refreshed OfflineLLM Enhanced launcher icon |
 

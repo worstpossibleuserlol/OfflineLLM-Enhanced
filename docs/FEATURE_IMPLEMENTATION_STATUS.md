@@ -14,6 +14,7 @@ This document reports what exists in the Android source tree, what is experiment
 ### Hugging Face catalogue and resumable GGUF downloads
 - The app has a public Hugging Face Hub catalogue for GGUF repositories, with repository search, download/like metadata, gated-repository indication and GGUF file listing.
 - Public GGUF downloads are explicit and stored in app-private model storage.
+- A bounded 20-item queue persists repository/file metadata and resumes after app restart; partial bytes remain in app-private storage.
 - Interrupted downloads retain a partial `.part` file and ETag; a later download sends HTTP Range/If-Range requests and checks Content-Range before appending.
 - Completed files are checked for GGUF magic and, when supplied by the Hub, SHA-256 before being promoted to the model directory.
 - Gated repositories and authenticated/private Hugging Face access are not supported by this catalogue.
@@ -52,7 +53,7 @@ This document reports what exists in the Android source tree, what is experiment
 
 ### GPU benchmarks and device diagnostics
 - Settings includes an explicit on-device benchmark action. It runs the currently loaded model with a 128-token prompt, 32 generated tokens and two repetitions, then stores the result with manufacturer/device, SoC, GPU label, backend and model metadata.
-- The bounded history store keeps up to 40 records in app-private storage. Mali/Adreno-aware compatibility advice and benchmark-history policies have unit tests.
+- The bounded history store keeps up to 40 records in app-private storage. CSV export quotes fields, preserves embedded newlines and neutralizes spreadsheet-formula-leading cells. Mali/Adreno-aware compatibility advice and benchmark-history policies have unit tests.
 - This is per-device measurement infrastructure, not a verified cross-device performance database. No published Mali/Adreno SKU matrix or claims of faster inference are made without measurements on the named device, model, quantization, context and backend. GPU driver versions are not currently recorded in each benchmark result.
 - Vulkan availability alone is not treated as proof that Vulkan is faster.
 
@@ -63,13 +64,13 @@ This document reports what exists in the Android source tree, what is experiment
 - Semantic embedding operations now share a lifecycle lock with ONNX session disposal, avoiding teardown of an ONNX native session while an embedding call is in flight.
 - Failed ONNX session validation closes the just-created native session before reporting the invalid model.
 - ONNX output tensor dimensions are checked as positive bounded values before buffer indexing/allocation.
-- Automated tests cover Hugging Face metadata parsing, JSON Schema grammar/validation, ONNX tokenizer/vector behavior, migration contracts, attachment path/cleanup policies, benchmark policies, neural TTS model validation, local hybrid-retrieval stress and model compatibility stress.
+- Automated tests cover Hugging Face metadata parsing, JSON Schema grammar/validation, ONNX tokenizer/vector behavior, migration contracts, attachment path/cleanup policies, benchmark policy/export, atomic file replacement, neural TTS model validation, local hybrid-retrieval stress and model compatibility stress.
 - A deterministic interrupted-download/resume regression test has been added to verify Range/If-Range continuation and final integrity checks.
 
 ## Not implemented or still requiring validation
 
-- **MLC-LLM runtime integration:** not implemented. The app currently uses llama.cpp as its inference runtime.
-- **MNN runtime integration:** not implemented. No MNN native runtime, model adapter or runtime-switching UI is wired into inference.
+- **MLC-LLM runtime integration:** not implemented. MLC package layouts can be recognized/validated, but the app cannot load them; the Android runtime and model-specific compiled libraries are absent.
+- **MNN runtime integration:** not implemented. MNN package layouts can be recognized/validated, but the native runtime and JNI adapter are absent.
 - **Complete JSON Schema compliance:** not implemented; see the bounded supported subset above.
 - **Physical-device Mali/Adreno benchmark matrix:** not collected. Device telemetry and benchmark history infrastructure do not constitute measured results.
 - **Runtime switching across llama.cpp, MLC-LLM and MNN:** not implemented.
@@ -77,7 +78,7 @@ This document reports what exists in the Android source tree, what is experiment
 - Room migration contract tests and bounded stress tests exist, but no exhaustive Android-version/device migration sweep, parser fuzzing campaign, native race detector, or physical-device thermal/low-memory stress campaign has been completed.
 - The experimental llama.cpp mtmd image/audio path still requires matching model/projector testing on physical devices.
 - OCR quality is not claimed for handwriting, non-Latin scripts, poor scans or PDFs beyond the page/render limits.
-- The current CI workflow builds a debug APK and runs JVM unit tests. It does not replace instrumented tests on an Android device or real-model runtime tests.
+- The current CI workflow runs JVM unit tests, builds debug and unsigned release APKs, and checks package metadata. It does not replace instrumented tests on arm64 hardware or real-model inference tests.
 
 ## Current crash/build work
 
@@ -90,6 +91,13 @@ The branch now validates output dimensions, closes partially initialized ONNX se
 See the live CI workflow for the latest pass/fail result:
 - [Android CI](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml?query=branch%3Afeature%2Foffline-multimodal-voice-rag)
 - [Latest reliability commit 13b5d20](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/13b5d206bf378381ef24fc2bafd97a7c3d66ccca)
+
+## Recent reliability additions
+
+- Shared RAG-index mutations are serialized across Chat and Settings instances.
+- RAG snapshots are staged beside the destination and published atomically instead of truncating the live index on fallback.
+- Neural TTS stages a complete WAV before replacing an older output.
+- Benchmark history supports CSV export and backwards-compatible metadata fields.
 
 ## Engineering rule
 

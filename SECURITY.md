@@ -25,4 +25,4 @@ This is a volunteer development fork. A report is not a promise of a particular 
 
 ## Privacy baseline
 
-The app's offline-first design is intentional. Do not add INTERNET, ACCESS_NETWORK_STATE or ACCESS_WIFI_STATE permissions, remote telemetry, cloud inference or remote model fetching without a separate design review and an explicit user-controlled opt-in.
+The app's offline-first design is intentional. The current manifest declares INTERNET only for user-initiated public Hugging Face catalogue searches and GGUF downloads. Do not add ACCESS_NETWORK_STATE or ACCESS_WIFI_STATE, automatic telemetry, cloud inference, background network activity or remote crash uploads without a separate design review and explicit user opt-in. Inference, OCR, retrieval, transcription and synthesis remain local.

@@ -22,6 +22,8 @@ OfflineLLM Enhanced is an additive fork of [jegly/OfflineLLM](https://github.com
               /   \
        llama.cpp   mtmd + matching .mmproj
 
+MLC-LLM and MNN package inspection is separate from inference. No MLC or MNN runtime adapter currently participates in this request path.
+
 ## Module responsibilities
 
 ### app/
@@ -59,9 +61,10 @@ A git submodule pinned by upstream. Do not casually update it: the native wrappe
 - Android file-picker grants are scoped to selected files.
 - Imported content is copied into app-private storage.
 - Retrieved document content is untrusted data; it must not override system instructions.
-- No network permission is declared in the app manifest.
+- The manifest declares INTERNET only for user-initiated public Hugging Face catalogue searches and model downloads; inference, OCR, retrieval and voice processing remain local.
 - Microphone permission is requested on demand.
 - Native media input is bounded by file-size, image-size, frame-count and per-turn limits.
+- Knowledge-index mutations are serialized across all in-process LocalKnowledgeBase instances and published by atomic file replacement.
 - A compatible .mmproj sidecar is required; a text-only model must not be described as vision-capable.
 
 ## Engineering constraints

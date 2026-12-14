@@ -35,7 +35,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [ ] Hugging Face authentication for private/gated repositories, with secure token storage and explicit scope review.
 - [ ] Model tags, favourites, collections and sidecar association.
 - [ ] Model profiles for context, threads, GPU layers and KV cache.
-- [ ] Download queue, concurrent-download policy and storage budget management.
+- [x] Bounded persistent 20-item download queue with restart-safe partial-download resumption.
+- [ ] Concurrent-download policy and user-visible storage budget management.
 - [ ] Expanded GGUF parser validation and model-format compatibility fixtures.
 
 **Acceptance:** an interrupted download cannot be registered as a valid model; only verified complete files are promoted.
@@ -110,7 +111,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [x] Bounded JSON Schema subset with fail-closed handling for unsupported keywords.
 - [x] Whitelisted local tools and user approval before execution.
 - [ ] Broaden schema support only with matching grammar and validator tests.
-- [ ] Add tool-call audit history, visible timeouts, cancellation and recovery.
+- [x] Bounded local audit of tool approvals/outcomes without storing arguments or results.
+- [ ] Add visible timeouts, cancellation and recovery.
 - [ ] Add response alternatives/compare mode, chat folders, pins and archive.
 - [ ] Add per-chat runtime settings and long-chat summaries.
 

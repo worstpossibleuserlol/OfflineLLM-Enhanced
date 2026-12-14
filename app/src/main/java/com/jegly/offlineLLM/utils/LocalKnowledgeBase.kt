@@ -19,10 +19,13 @@ class LocalKnowledgeBase(private val context: Context) {
         private const val MAX_INDEX_BYTES = 32L * 1024L * 1024L
         private const val MAX_INDEX_CHUNKS = 20_000
         private const val MAX_CHUNKS_PER_DOCUMENT = 1_000
+        // Chat and Settings each own an instance over the same app-private index.
+        // Serialize mutations process-wide to prevent lost updates.
+        private val processIndexMutex = Mutex()
     }
 
     private val indexFile = File(context.filesDir, "knowledge/index-v1.json").apply { parentFile?.mkdirs() }
-    private val mutex = Mutex()
+    private val mutex = processIndexMutex
     private val semanticEngineLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var cachedSemanticEngine: OnnxSentenceEmbeddingEngine? = null
@@ -164,11 +167,15 @@ class LocalKnowledgeBase(private val context: Context) {
             serialized = json.encodeToString(retained)
         }
 
-        val tmp = File(indexFile.parentFile, "index-v1.json.tmp")
-        tmp.writeText(serialized)
-        if (!tmp.renameTo(indexFile)) {
-            indexFile.writeText(tmp.readText())
-            tmp.delete()
+        val directory = indexFile.parentFile
+            ?: throw IllegalStateException("Knowledge index has no parent directory.")
+        val temporary = File.createTempFile("index-v1-", ".tmp", directory)
+        try {
+            temporary.writeText(serialized, Charsets.UTF_8)
+            // Keep the previous valid index intact until the staged snapshot is complete.
+            AtomicFilePublisher.publish(temporary, indexFile)
+        } finally {
+            temporary.delete()
         }
     }
 
