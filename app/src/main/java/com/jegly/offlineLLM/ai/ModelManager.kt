@@ -72,14 +72,15 @@ class ModelManager(
                 return@withContext Result.success(modelFile)
             }
 
-            stagedFile = File(modelsDir, ".bundled-model-${UUID.randomUUID()}.part")
+            val staging = File(modelsDir, ".bundled-model-${UUID.randomUUID()}.part")
+            stagedFile = staging
             val assetPath = "model/${assetModels.first()}"
             val declaredLength = runCatching { context.assets.openFd(assetPath).length }.getOrNull()
                 ?.takeIf { it > 0L }
             val digest = MessageDigest.getInstance("SHA-256")
             var copied = 0L
             context.assets.open(assetPath).use { input ->
-                FileOutputStream(stagedFile).use { output ->
+                FileOutputStream(staging).use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val count = input.read(buffer)
@@ -102,14 +103,14 @@ class ModelManager(
             if (declaredLength != null && copied != declaredLength) {
                 throw IOException("Bundled model copy was incomplete: copied $copied of $declaredLength bytes.")
             }
-            if (!validateGGUF(stagedFile)) {
+            if (!validateGGUF(staging)) {
                 throw IOException("Bundled model asset does not contain a valid GGUF header.")
             }
 
             val fingerprint = digest.digest().joinToString("") { byte ->
                 "%02x".format(byte.toInt() and 0xff)
             }
-            ModelImportPolicy.atomicReplaceStagedFile(stagedFile, modelFile)
+            ModelImportPolicy.atomicReplaceStagedFile(staging, modelFile)
             stagedFile = null
 
             val modelInfo = try {
