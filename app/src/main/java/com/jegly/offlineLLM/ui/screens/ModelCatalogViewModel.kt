@@ -53,10 +53,6 @@ class ModelCatalogViewModel @Inject constructor(
     private var downloadJob: Job? = null
     private var searchJob: Job? = null
 
-    init {
-        search("")
-    }
-
     fun setQuery(value: String) {
         _state.update { it.copy(query = value.take(120)) }
     }
