@@ -96,13 +96,20 @@ object FunctionCallProtocol {
                 val required = (schema["required"] as? JsonArray)
                     ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
                 if (!obj.keys.containsAll(required)) return false
-                val additional = schema["additionalProperties"]?.jsonPrimitive?.booleanOrNull ?: true
-                if (!additional && obj.keys.any { it !in properties.keys }) return false
+                val additionalSchema = schema["additionalProperties"]
                 val min = schema["minProperties"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
                 val max = schema["maxProperties"]?.jsonPrimitive?.content?.toIntOrNull() ?: MAX_PROPERTIES
                 obj.size in min..max && obj.all { (key, item) ->
                     val child = properties[key] as? JsonObject
-                    if (child == null) additional else isValid(item, child, depth + 1)
+                    if (child != null) {
+                        isValid(item, child, depth + 1)
+                    } else {
+                        when (additionalSchema) {
+                            is JsonObject -> isValid(item, additionalSchema, depth + 1)
+                            is JsonPrimitive -> additionalSchema.booleanOrNull ?: false
+                            else -> true
+                        }
+                    }
                 }
             }
             "array" -> {
@@ -110,7 +117,10 @@ object FunctionCallProtocol {
                 val min = schema["minItems"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
                 val max = schema["maxItems"]?.jsonPrimitive?.content?.toIntOrNull() ?: 8
                 val itemSchema = schema["items"] as? JsonObject ?: return false
-                array.size in min..max && array.all { isValid(it, itemSchema, depth + 1) }
+                val unique = schema["uniqueItems"]?.jsonPrimitive?.booleanOrNull ?: false
+                array.size in min..max &&
+                    (!unique || array.distinct().size == array.size) &&
+                    array.all { isValid(it, itemSchema, depth + 1) }
             }
             "string" -> {
                 val primitive = value as? JsonPrimitive ?: return false
@@ -137,12 +147,16 @@ object FunctionCallProtocol {
                 val max = schema["maximum"]?.jsonPrimitive?.doubleOrNull
                 val exclusiveMin = schema["exclusiveMinimum"]?.jsonPrimitive?.doubleOrNull
                 val exclusiveMax = schema["exclusiveMaximum"]?.jsonPrimitive?.doubleOrNull
-                val multiple = schema["multipleOf"]?.jsonPrimitive?.doubleOrNull
+                val multiple = schema["multipleOf"]?.jsonPrimitive?.contentOrNull
+                    ?.let { runCatching { java.math.BigDecimal(it) }.getOrNull() }
+                val decimal = (value as? JsonPrimitive)?.contentOrNull
+                    ?.let { runCatching { java.math.BigDecimal(it) }.getOrNull() } ?: return false
                 (min == null || number >= min) &&
                     (max == null || number <= max) &&
                     (exclusiveMin == null || number > exclusiveMin) &&
                     (exclusiveMax == null || number < exclusiveMax) &&
-                    (multiple == null || multiple > 0.0 && abs(number / multiple - (number / multiple).toLong()) < 1e-9)
+                    (multiple == null || multiple.signum() > 0 &&
+                        decimal.remainder(multiple).compareTo(java.math.BigDecimal.ZERO) == 0)
             }
             "boolean" -> (value as? JsonPrimitive)?.booleanOrNull != null
             "null" -> value == Json.parseToJsonElement("null")
@@ -282,6 +296,10 @@ object FunctionCallProtocol {
             require(minimum != null || exclusiveMinimum != null)
             require(maximum != null || exclusiveMaximum != null)
 
+            require(listOfNotNull(minimum, maximum, exclusiveMinimum, exclusiveMaximum)
+                .all { it in -1_000_000.0..1_000_000.0 }) {
+                "Numeric grammar bounds must be within -1,000,000 to 1,000,000."
+            }
             val lower = when {
                 minimum != null && exclusiveMinimum != null ->
                     maxOf(kotlin.math.ceil(minimum).toLong(), kotlin.math.floor(exclusiveMinimum).toLong() + 1L)
@@ -298,7 +316,8 @@ object FunctionCallProtocol {
                 "Numeric range is too wide for bounded grammar generation."
             }
             val step = multipleOf.toLong()
-            val first = if (lower % step == 0L) lower else lower + (step - (lower % step))
+            val remainder = Math.floorMod(lower, step)
+            val first = if (remainder == 0L) lower else Math.addExact(lower, step - remainder)
             if (first > upper) return emptyList()
             val count = (upper - first) / step + 1L
             require(count <= 128L) { "Numeric grammar supports at most 128 values." }
