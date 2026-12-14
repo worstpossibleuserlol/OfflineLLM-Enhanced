@@ -25,6 +25,7 @@ import com.jegly.offlineLLM.utils.LocalAttachmentStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkRecord
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
+import com.jegly.offlineLLM.utils.OnnxSentenceEmbeddingEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -129,6 +131,12 @@ class SettingsViewModel @Inject constructor(
             _uiState.update { it.copy(gpuDeviceName = gpuName, backendInfo = backends) }
         }
     }
+
+    override fun onCleared() {
+        knowledgeBase.close()
+        super.onCleared()
+    }
+
 
     private fun loadState(): SettingsUiState {
         return SettingsUiState(
