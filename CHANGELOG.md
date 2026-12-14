@@ -17,7 +17,7 @@ All entries describe this fork. Upstream release notes belong to [jegly/OfflineL
 - Grammar-constrained local function calling with a bounded JSON Schema subset, registered local tools and explicit user approval. Unsupported schema constructs fail closed; full JSON Schema draft compliance is not claimed.
 - Encrypted assistant profiles and opt-in local memory notes with editing/deletion controls.
 - Device diagnostics, bounded benchmark history and CSV export, local crash reports, and additional inference/model lifecycle protections.
-- CI checks for debug/release unit tests and lint, APK builds, 16 KB native ELF alignment, APK ZIP alignment, package/native-library metadata and SHA-256 artifacts.
+- CI checks for debug unit tests and debug/release lint, APK builds, 16 KB native ELF alignment, APK ZIP alignment, package/native-library metadata and SHA-256 artifacts.
 - Manual signed-release workflow with signature/metadata/alignment verification and a build manifest; it requires a persistent upload keystore provided through repository Actions secrets.
 
 ### Reliability and privacy improvements

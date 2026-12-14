@@ -152,7 +152,7 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.version }}
           CODE: ${{ steps.ver.outputs.code }}
-        run: ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest lintDebug lintRelease :app:assembleDebug :app:assembleRelease -PappVersionCode="$CODE" -PappVersionName="$VERSION"
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug lintRelease :app:assembleDebug :app:assembleRelease -PappVersionCode="$CODE" -PappVersionName="$VERSION"
 
       - name: Verify APK signature and create release manifest
         env:

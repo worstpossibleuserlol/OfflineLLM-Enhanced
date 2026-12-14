@@ -283,7 +283,7 @@ For reproducible builds, pin both header repositories to known release tags.
 
 ### 4. Build and test
 
-    ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleDebugAndroidTest assembleRelease
+    ./gradlew --no-daemon testDebugUnitTest lintDebug lintRelease assembleDebug assembleDebugAndroidTest assembleRelease
 
 The debug APK is normally written under app/build/outputs/apk/debug/. The first native build can take substantially longer because it compiles llama.cpp, CPU variants and Vulkan shader code.
 

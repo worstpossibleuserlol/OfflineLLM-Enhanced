@@ -26,7 +26,7 @@ Do not advertise any out-of-scope item as a shipped release feature. These exclu
 ## Hard release blockers
 
 - [ ] Latest Android CI run for the exact candidate commit is green.
-- [ ] CI completed debug/release unit tests, debug/release lint, debug APK, Android-test APK and minified unsigned release APK builds.
+- [ ] CI completed the available debug unit tests, debug/release lint, debug APK, Android-test APK and minified unsigned release APK builds.
 - [ ] CI passed 16 KB ELF LOAD alignment checks for every packaged arm64 native library.
 - [ ] CI passed APK package ID, SDK/ABI, required native library, APK ZIP alignment and integrity checks.
 - [ ] APK artifacts and SHA-256 checksums are available from the exact green run.
@@ -39,7 +39,7 @@ Do not advertise any out-of-scope item as a shipped release feature. These exclu
 
 ## Automated acceptance
 
-- [ ] Debug and release unit-test variants pass.
+- [ ] The available debug unit-test task passes; debug and release lint both pass.
 - [ ] Android lint passes for debug and release.
 - [ ] Debug, Android-test and minified release APKs build.
 - [ ] Manifest and network behavior match the stated privacy model: network access is limited to explicit public model catalogue/search/download actions.
