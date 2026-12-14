@@ -76,41 +76,87 @@ object LocalFeatureEmbedding {
 /** Reciprocal-rank fusion of local lexical ranking and hashed-vector cosine ranking. */
 object LocalHybridRetriever {
     private const val RRF_K = 60.0
-    private const val DENSE_WEIGHT = 0.55
-    private const val LEXICAL_WEIGHT = 0.45
+    private const val LEXICAL_WEIGHT = 0.35
+    private const val SEMANTIC_WEIGHT = 0.50
+    private const val HASHED_WEIGHT = 0.15
+    private const val FALLBACK_LEXICAL_WEIGHT = 0.45
+    private const val FALLBACK_HASHED_WEIGHT = 0.55
 
-    fun search(query: String, chunks: List<KnowledgeChunk>, limit: Int = 5): List<KnowledgeChunk> {
+    /**
+     * Combines semantic ONNX embedding rank (when supplied), deterministic hashed
+     * feature vectors, and lexical BM25-style rank using reciprocal-rank fusion.
+     */
+    fun search(
+        query: String,
+        chunks: List<KnowledgeChunk>,
+        limit: Int = 5,
+        semanticQueryVector: List<Int>? = null
+    ): List<KnowledgeChunk> {
         if (query.isBlank() || chunks.isEmpty()) return emptyList()
         val safeLimit = limit.coerceIn(1, 10)
-        val queryVector = LocalFeatureEmbedding.embed(query)
-        if (queryVector.all { it == 0 }) return LocalLexicalRanker.search(query, chunks, safeLimit)
-
         val candidateLimit = (safeLimit * 4).coerceIn(10, 40)
         val lexical = LocalLexicalRanker.search(query, chunks, candidateLimit)
         val lexicalRank = lexical.mapIndexed { index, chunk -> key(chunk) to (index + 1) }.toMap()
 
-        val denseRank = chunks.mapNotNull { chunk ->
-            val vector = if (chunk.embedding.size == LocalFeatureEmbedding.DIMENSIONS) {
-                chunk.embedding
-            } else {
-                LocalFeatureEmbedding.embed(chunk.text)
-            }
-            val similarity = LocalFeatureEmbedding.cosine(queryVector, vector)
-            if (similarity <= 0.015f) null else chunk to similarity
-        }.sortedWith(
-            compareByDescending<Pair<KnowledgeChunk, Float>> { it.second }
-                .thenBy { it.first.sourceName.lowercase(Locale.ROOT) }
-                .thenBy { it.first.ordinal }
-        ).take(candidateLimit)
-            .mapIndexed { index, item -> key(item.first) to (index + 1) }
-            .toMap()
+        val semanticEnabled = semanticQueryVector != null &&
+            semanticQueryVector.isNotEmpty() &&
+            chunks.any { it.semanticEmbedding.size == semanticQueryVector.size }
+
+        val semanticRank = if (semanticEnabled) {
+            chunks.mapNotNull { chunk ->
+                val vector = chunk.semanticEmbedding
+                if (vector.size != semanticQueryVector!!.size) return@mapNotNull null
+                val similarity = cosineQuantized(semanticQueryVector, vector)
+                if (similarity <= SEMANTIC_MIN_SIMILARITY) null else chunk to similarity
+            }.sortedWith(
+                compareByDescending<Pair<KnowledgeChunk, Float>> { it.second }
+                    .thenBy { it.first.sourceName.lowercase(Locale.ROOT) }
+                    .thenBy { it.first.ordinal }
+            ).take(candidateLimit)
+                .mapIndexed { index, pair -> key(pair.first) to (index + 1) }
+                .toMap()
+        } else {
+            emptyMap()
+        }
+
+        val hashedQuery = LocalFeatureEmbedding.embed(query)
+        val hashedRank = if (hashedQuery.any { it != 0 }) {
+            chunks.mapNotNull { chunk ->
+                val vector = if (chunk.embedding.size == LocalFeatureEmbedding.DIMENSIONS) {
+                    chunk.embedding
+                } else {
+                    LocalFeatureEmbedding.embed(chunk.text)
+                }
+                val similarity = LocalFeatureEmbedding.cosine(hashedQuery, vector)
+                if (similarity <= HASHED_MIN_SIMILARITY) null else chunk to similarity
+            }.sortedWith(
+                compareByDescending<Pair<KnowledgeChunk, Float>> { it.second }
+                    .thenBy { it.first.sourceName.lowercase(Locale.ROOT) }
+                    .thenBy { it.first.ordinal }
+            ).take(candidateLimit)
+                .mapIndexed { index, pair -> key(pair.first) to (index + 1) }
+                .toMap()
+        } else {
+            emptyMap()
+        }
 
         return chunks.mapNotNull { chunk ->
-            val lexicalPosition = lexicalRank[key(chunk)]
-            val densePosition = denseRank[key(chunk)]
-            if (lexicalPosition == null && densePosition == null) return@mapNotNull null
-            val score = (densePosition?.let { DENSE_WEIGHT / (RRF_K + it) } ?: 0.0) +
-                (lexicalPosition?.let { LEXICAL_WEIGHT / (RRF_K + it) } ?: 0.0)
+            val id = key(chunk)
+            val lexicalPosition = lexicalRank[id]
+            val semanticPosition = semanticRank[id]
+            val hashedPosition = hashedRank[id]
+            if (lexicalPosition == null && semanticPosition == null && hashedPosition == null) {
+                return@mapNotNull null
+            }
+
+            val score = if (semanticEnabled) {
+                (semanticPosition?.let { SEMANTIC_WEIGHT / (RRF_K + it) } ?: 0.0) +
+                    (lexicalPosition?.let { LEXICAL_WEIGHT / (RRF_K + it) } ?: 0.0) +
+                    (hashedPosition?.let { HASHED_WEIGHT / (RRF_K + it) } ?: 0.0)
+            } else {
+                (lexicalPosition?.let { FALLBACK_LEXICAL_WEIGHT / (RRF_K + it) } ?: 0.0) +
+                    (hashedPosition?.let { FALLBACK_HASHED_WEIGHT / (RRF_K + it) } ?: 0.0)
+            }
             chunk to score
         }.sortedWith(
             compareByDescending<Pair<KnowledgeChunk, Double>> { it.second }
@@ -119,5 +165,25 @@ object LocalHybridRetriever {
         ).take(safeLimit).map { it.first }
     }
 
+    private fun cosineQuantized(left: List<Int>, right: List<Int>): Float {
+        if (left.isEmpty() || left.size != right.size) return 0f
+        var dot = 0.0
+        var leftNorm = 0.0
+        var rightNorm = 0.0
+        for (index in left.indices) {
+            val a = left[index].toDouble()
+            val b = right[index].toDouble()
+            dot += a * b
+            leftNorm += a * a
+            rightNorm += b * b
+        }
+        if (leftNorm <= 0.0 || rightNorm <= 0.0) return 0f
+        return (dot / (kotlin.math.sqrt(leftNorm) * kotlin.math.sqrt(rightNorm)))
+            .toFloat().coerceIn(-1f, 1f)
+    }
+
     private fun key(chunk: KnowledgeChunk): String = chunk.sourceId + ":" + chunk.ordinal
+
+    private const val SEMANTIC_MIN_SIMILARITY = 0.05f
+    private const val HASHED_MIN_SIMILARITY = 0.015f
 }

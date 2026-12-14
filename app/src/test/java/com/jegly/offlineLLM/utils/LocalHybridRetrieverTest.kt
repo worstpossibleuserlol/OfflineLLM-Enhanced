@@ -32,6 +32,31 @@ class LocalHybridRetrieverTest {
     }
 
     @Test
+    fun semanticVectorsParticipateInHybridRankingWhenAvailable() {
+        val queryVector = listOf(100, 0, 0, 0)
+        val semanticallySimilar = KnowledgeChunk(
+            "semantic", "meaning.txt", 0, "A phrase with different surface words.",
+            embedding = LocalFeatureEmbedding.embed("different words"),
+            semanticEmbedding = listOf(100, 0, 0, 0)
+        )
+        val onlyLexical = KnowledgeChunk(
+            "lexical", "matching.txt", 0, "The exact query words are here.",
+            embedding = LocalFeatureEmbedding.embed("the exact query words are here"),
+            semanticEmbedding = listOf(0, 100, 0, 0)
+        )
+
+        val results = LocalHybridRetriever.search(
+            "query words",
+            listOf(onlyLexical, semanticallySimilar),
+            limit = 2,
+            semanticQueryVector = queryVector
+        )
+
+        assertEquals(2, results.size)
+        assertEquals("meaning.txt", results.first().sourceName)
+    }
+
+    @Test
     fun oldChunksWithoutStoredVectorsAreEmbeddedOnDemand() {
         val legacy = KnowledgeChunk("old", "legacy.txt", 0, "A document can be searched locally.")
         val results = LocalHybridRetriever.search("document searched locally", listOf(legacy), 3)

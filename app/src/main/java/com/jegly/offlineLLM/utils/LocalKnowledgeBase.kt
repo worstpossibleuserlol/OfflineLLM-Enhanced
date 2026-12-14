@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 @Serializable
-data class KnowledgeChunk(val sourceId: String, val sourceName: String, val ordinal: Int, val text: String, val embedding: List<Int> = emptyList())
+data class KnowledgeChunk(val sourceId: String, val sourceName: String, val ordinal: Int, val text: String, val embedding: List<Int> = emptyList(), val semanticEmbedding: List<Int> = emptyList())
 
 class LocalKnowledgeBase(private val context: Context) {
     companion object {
@@ -23,20 +23,46 @@ class LocalKnowledgeBase(private val context: Context) {
 
     private val indexFile = File(context.filesDir, "knowledge/index-v1.json").apply { parentFile?.mkdirs() }
     private val mutex = Mutex()
+    private val semanticEngineLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
+    @Volatile private var cachedSemanticEngine: OnnxSentenceEmbeddingEngine? = null
+    @Volatile private var cachedSemanticSignature: String = ""
 
     suspend fun index(attachment: StoredAttachment) = withContext(Dispatchers.IO) {
         val file = LocalAttachmentStore.fileFor(context, attachment)
         val content = DocumentTextExtractor.extract(file) ?: return@withContext
-        val newChunks = chunkText(content).take(MAX_CHUNKS_PER_DOCUMENT)
-            .mapIndexed { index, part -> KnowledgeChunk(attachment.id, attachment.displayName, index, part, LocalFeatureEmbedding.embed(part)) }
-        mutex.withLock { writeIndex(readIndex().filterNot { it.sourceId == attachment.id } + newChunks) }
+        val parts = chunkText(content).take(MAX_CHUNKS_PER_DOCUMENT)
+        val hashed = parts.map(LocalFeatureEmbedding::embed)
+        val semantic = runCatching {
+            semanticEngineOrNull()?.let { engine -> embedAll(engine, parts) }
+        }.getOrNull()
+        val newChunks = parts.mapIndexed { index, part ->
+            KnowledgeChunk(
+                attachment.id,
+                attachment.displayName,
+                index,
+                part,
+                embedding = hashed[index],
+                semanticEmbedding = semantic?.getOrNull(index).orEmpty()
+            )
+        }
+        mutex.withLock {
+            writeIndex(readIndex().filterNot { it.sourceId == attachment.id } + newChunks)
+        }
     }
 
     suspend fun search(query: String, limit: Int = 5): List<KnowledgeChunk> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
+        val semanticQuery = runCatching {
+            semanticEngineOrNull()?.embed(query.take(4096))
+        }.getOrNull()
         mutex.withLock {
-            LocalHybridRetriever.search(query.take(4096), readIndex(), limit)
+            LocalHybridRetriever.search(
+                query.take(4096),
+                readIndex(),
+                limit,
+                semanticQueryVector = semanticQuery
+            )
         }
     }
 
@@ -54,6 +80,64 @@ class LocalKnowledgeBase(private val context: Context) {
     }
 
     suspend fun clear() = withContext(Dispatchers.IO) { mutex.withLock { writeIndex(emptyList()) } }
+
+    /** Re-embeds all existing document chunks using the imported local ONNX model. */
+    suspend fun rebuildSemanticEmbeddings(batchSize: Int = 8): Int = withContext(Dispatchers.IO) {
+        require(batchSize in 1..8) { "Semantic embedding batch size must be 1–8." }
+        val engine = semanticEngineOrNull()
+            ?: throw IllegalStateException("Import a compatible ONNX sentence-embedding folder first.")
+        mutex.withLock {
+            val original = readIndex()
+            if (original.isEmpty()) return@withLock 0
+            val rebuilt = ArrayList<KnowledgeChunk>(original.size)
+            for (batch in original.chunked(batchSize)) {
+                val vectors = engine.embedBatch(batch.map { it.text })
+                require(vectors.size == batch.size) { "ONNX engine returned an incomplete embedding batch." }
+                batch.forEachIndexed { index, chunk ->
+                    rebuilt += chunk.copy(semanticEmbedding = vectors[index])
+                }
+            }
+            writeIndex(rebuilt)
+            rebuilt.size
+        }
+    }
+
+    fun hasSemanticEmbeddingModel(): Boolean = runCatching {
+        semanticEngineOrNull() != null
+    }.getOrDefault(false)
+
+    fun close() {
+        synchronized(semanticEngineLock) {
+            cachedSemanticEngine?.close()
+            cachedSemanticEngine = null
+            cachedSemanticSignature = ""
+        }
+    }
+
+    private fun semanticEngineOrNull(): OnnxSentenceEmbeddingEngine? =
+        synchronized(semanticEngineLock) {
+            val model = File(context.filesDir, "knowledge/semantic-embedding/model.onnx")
+            val vocab = File(context.filesDir, "knowledge/semantic-embedding/vocab.txt")
+            if (!model.isFile || !vocab.isFile) {
+                cachedSemanticEngine?.close()
+                cachedSemanticEngine = null
+                cachedSemanticSignature = ""
+                return@synchronized null
+            }
+            val signature = listOf(model.length(), model.lastModified(), vocab.length(), vocab.lastModified()).joinToString(":")
+            if (cachedSemanticSignature == signature && cachedSemanticEngine != null) {
+                return@synchronized cachedSemanticEngine
+            }
+            cachedSemanticEngine?.close()
+            val directory = model.parentFile ?: return@synchronized null
+            val newEngine = OnnxSentenceEmbeddingEngine(directory)
+            cachedSemanticEngine = newEngine
+            cachedSemanticSignature = signature
+            newEngine
+        }
+
+    private fun embedAll(engine: OnnxSentenceEmbeddingEngine, texts: List<String>): List<List<Int>> =
+        texts.chunked(8).flatMap { batch -> engine.embedBatch(batch) }
 
     private fun readIndex(): List<KnowledgeChunk> =
         if (!indexFile.isFile || indexFile.length() > MAX_INDEX_BYTES) emptyList()
