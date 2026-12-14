@@ -2,6 +2,7 @@ package com.jegly.offlineLLM.utils
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.google.android.gms.tasks.Tasks
@@ -385,7 +386,7 @@ object DocumentTextExtractor {
             )
             return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
                 .takeIf { it.isNotBlank() }
-                ?.let { "Image OCR (Latin-script on-device recognizer):\\n$it" }
+                ?.let { "Image OCR (Latin-script on-device recognizer):\n$it" }
         } finally {
             recognizer.close()
             bitmap.recycle()
