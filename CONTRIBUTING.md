@@ -27,7 +27,7 @@ See the root README for full setup instructions.
 
 Run:
 
-    ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
+    ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleDebugAndroidTest assembleRelease
 
 When a change affects native code, confirm the build actually compiles native targets. When it affects database models, include migration coverage. When it affects document parsing, add malformed and oversized input cases. When it affects inference, test a supported CPU path and the relevant optional backend where possible.
 
