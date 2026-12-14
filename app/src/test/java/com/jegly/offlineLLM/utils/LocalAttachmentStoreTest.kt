@@ -2,10 +2,11 @@ package com.jegly.offlineLLM.utils
 
 import java.io.File
 import java.util.UUID
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
-import kotlinx.serialization.encodeToString
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
@@ -57,7 +58,6 @@ class LocalAttachmentStoreTest {
             attachment(id, "attachments/$differentId/safe.pdf")
         )
     }
-}
 
     @Test
     fun restoredAttachmentMetadataCannotReferToAnExistingLocalFile() {
@@ -74,3 +74,4 @@ class LocalAttachmentStoreTest {
         assertNotEquals(id, restored.id)
         assertTrue(restored.details.contains("original file was not included"))
     }
+}
