@@ -124,7 +124,7 @@ private fun WelcomeStep() {
             tint = MaterialTheme.colorScheme.primary,
         )
         Text(
-            text = "Welcome to offlineLLM",
+            text = "Welcome to OfflineLLM Enhanced",
             style = MaterialTheme.typography.headlineMedium,
             textAlign = TextAlign.Center,
         )

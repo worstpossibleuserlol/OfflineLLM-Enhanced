@@ -208,7 +208,7 @@ fun ChatScreen(
                     title = {
                         Column {
                             Text(
-                                text = uiState.currentConversation?.title ?: "OfflineLLM",
+                                text = uiState.currentConversation?.title ?: "OfflineLLM Enhanced",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -354,7 +354,7 @@ fun ChatScreen(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = "OfflineLLM",
+                                        text = "OfflineLLM Enhanced",
                                         style = MaterialTheme.typography.headlineMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     )
