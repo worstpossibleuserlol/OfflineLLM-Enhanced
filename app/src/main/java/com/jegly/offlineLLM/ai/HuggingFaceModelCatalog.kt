@@ -129,8 +129,17 @@ class HuggingFaceModelCatalog {
             }
         }
 
-        internal fun isSafeRepositoryId(value: String): Boolean =
-            value.length <= 160 && value.matches(Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))
+        internal fun isSafeRepositoryId(value: String): Boolean {
+            if (value.length !in 3..160) return false
+            val segments = value.split('/')
+            return segments.size == 2 && segments.all { segment ->
+                segment.isNotBlank() &&
+                    segment != "." &&
+                    segment != ".." &&
+                    segment.length <= 96 &&
+                    segment.matches(Regex("^[A-Za-z0-9_.-]+$"))
+            }
+        }
 
         private fun encodeSegment(value: String): String =
             URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
