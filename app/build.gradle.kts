@@ -147,6 +147,7 @@ dependencies {
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     // Compose BOM
     implementation(platform(libs.compose.bom))
