@@ -509,7 +509,7 @@ class SettingsViewModel @Inject constructor(
                 if (!written) throw IOException("The selected destination could not be opened.")
                 Toast.makeText(application, "Assistant profiles exported", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                Toast.makeText(application, "Profile export failed: \${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(application, "Profile export failed: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -549,7 +549,7 @@ class SettingsViewModel @Inject constructor(
                 }
                 Toast.makeText(application, message, Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                Toast.makeText(application, "Profile import failed: \${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(application, "Profile import failed: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }

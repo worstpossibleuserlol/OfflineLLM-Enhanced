@@ -75,14 +75,11 @@ This is a development fork of jegly/OfflineLLM. The Kotlin / Jetpack Compose app
 
 ## Build and verification status
 
-Source-level wiring is present for attachments, documents, voice, profiles, diagnostics and the experimental multimodal mtmd path.
+The Android SDK/NDK setup and Gradle configuration now complete successfully. CI run 49203429396 passed the unit tests and debug APK build for commit 174f1561d7c8f788ff7f2cf96e020db9ecb98801. That verifies the app and features present at that commit, but does not cover the later attachment-path hardening, its new tests, or assistant-profile archive work.
 
-The most recent Android CI run (49176381069) failed in the Android SDK setup action while it attempted to install the obsolete SDK package tools. That happened **before Gradle, Kotlin compilation or native CMake compilation ran**. It is an environment/workflow failure, not a passing or failing result for the new source code. The workflow is being corrected to install explicit SDK packages without the deprecated setup step.
-
-No successful Android/NDK build or physical-device test is claimed yet. Treat the multimodal path as experimental until CI and real model/projector tests pass on CPU and Vulkan devices.
+The current branch head is 955fe0a2d18b56f1fe50a73e2bf9adadadebe05a. Its Android CI run is being used to verify the newer changes. No physical-device test or Mali/Adreno benchmark has been performed. The native mtmd path remains experimental until model/projector tests pass on real devices.
 
 Required native toolchain follows upstream: Android SDK API 37, NDK 27.2.12479018, CMake, the llama.cpp submodule, Vulkan-Headers and SPIRV-Headers. Performance and memory claims must be measured on actual hardware.
-
 
 ## Latest build diagnosis
 

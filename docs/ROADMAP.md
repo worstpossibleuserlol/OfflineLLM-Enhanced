@@ -154,7 +154,8 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [x] Create, edit, select and delete profiles.
 - [x] New conversations retain selected profile.
 - [ ] Per-profile model and generation settings.
-- [ ] Profile import/export and duplication.
+- [x] Versioned JSON profile import/export with bounds and duplicate detection.
+- [ ] Profile duplication.
 - [ ] Optional assistant avatar and colour.
 - [ ] Chat pin/archive improvements.
 - [ ] Edit-and-regenerate with clear history semantics.
