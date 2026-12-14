@@ -103,20 +103,80 @@ jobs:
       # Also validates gradle-wrapper.jar against Gradle's published checksums.
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Build unsigned release APK
+      - name: Configure Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing repository Actions secret: $name. A persistent Android upload keystore is required before publishing updates."
+              exit 1
+            fi
+          done
+          keystore="$RUNNER_TEMP/offlinellm-release-upload.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          test -s "$keystore"
+          keytool -list -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          chmod 600 "$keystore"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
         env:
           VERSION: ${{ steps.ver.outputs.version }}
           CODE: ${{ steps.ver.outputs.code }}
-        run: ./gradlew :app:assembleRelease -PappVersionCode="$CODE" -PappVersionName="$VERSION"
+        run: ./gradlew --no-daemon :app:assembleRelease -PappVersionCode="$CODE" -PappVersionName="$VERSION"
 
-      - name: Create draft release
+      - name: Verify APK signature and create release manifest
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          CODE: ${{ steps.ver.outputs.code }}
+        run: |
+          set -euo pipefail
+          source_apk="app/build/outputs/apk/release/app-release.apk"
+          test -s "$source_apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$source_apk"
+          apk="${GITHUB_REPOSITORY#*/}-$VERSION.apk"
+          cp "$source_apk" "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          digest="$(sha256sum "$apk" | awk '{print $1}')"
+          cat > "$apk.manifest.json" <<EOF
+          {
+            "artifact": "$apk",
+            "sha256": "$digest",
+            "version": "$VERSION",
+            "versionCode": $CODE,
+            "commit": "$GITHUB_SHA",
+            "workflowRun": "$GITHUB_RUN_ID",
+            "applicationId": "com.jegly.offlineLLM",
+            "minSdk": 33,
+            "targetSdk": 37,
+            "abis": ["arm64-v8a"],
+            "signed": true
+          }
+          EOF
+          {
+            echo "Signed APK SHA-256: $digest"
+            echo "Application ID: com.jegly.offlineLLM"
+            echo "Min/target SDK: 33/37"
+            echo "ABI: arm64-v8a"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create signed draft release
         env:
           VERSION: ${{ steps.ver.outputs.version }}
           LAST_TAG: ${{ steps.ver.outputs.last_tag }}
         run: |
-          # Fails here if the build was signed, since the file name would differ.
-          apk="${GITHUB_REPOSITORY#*/}-$VERSION-unsigned.apk"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
+          set -euo pipefail
+          apk="${GITHUB_REPOSITORY#*/}-$VERSION.apk"
 
           args=(-f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA")
           [[ -n "$LAST_TAG" ]] && args+=(-f previous_tag_name="$LAST_TAG")
@@ -126,13 +186,12 @@ jobs:
             cat generated.md
           } > notes.md
 
-          # Create the tag here rather than on publish: publishing a draft that
-          # still has to create its tag failed on GitHub's side (HTTP 500).
+          # Create the tag only after the signed APK passes verification.
           git tag "v$VERSION" "$GITHUB_SHA"
           git push origin "refs/tags/v$VERSION"
-          if ! gh release create "v$VERSION" "$apk" --draft --verify-tag \
+          if ! gh release create "v$VERSION" "$apk" "$apk.sha256" "$apk.manifest.json" --draft --verify-tag \
               --title "v$VERSION" --notes-file notes.md; then
             git push --delete origin "refs/tags/v$VERSION"
             exit 1
           fi
-          echo "Draft release v$VERSION created on tag v$VERSION with $apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "Signed draft release v$VERSION created with APK, SHA-256 and build manifest." >> "$GITHUB_STEP_SUMMARY"
