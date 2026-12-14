@@ -91,6 +91,33 @@ jobs:
       - name: Run unit tests and build debug and release APKs
         run: ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest lintDebug lintRelease assembleDebug assembleDebugAndroidTest assembleRelease
 
+      - name: Verify 16 KB ELF page-size compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          readelf="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          test -x "$readelf"
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
+            extracted="$(mktemp -d)"
+            trap 'rm -rf "$extracted"' EXIT
+            unzip -q "$apk" 'lib/arm64-v8a/*.so' -d "$extracted"
+            count=0
+            while IFS= read -r -d '' library; do
+              count=$((count + 1))
+              alignments="$("$readelf" -lW "$library" | awk '$1 == "LOAD" { print $NF }')"
+              test -n "$alignments" || { echo "No LOAD segments found in $library" >&2; exit 1; }
+              while IFS= read -r alignment; do
+                value=$((alignment))
+                if (( value < 16384 )); then
+                  echo "16 KB page-size failure: $library has PT_LOAD alignment $alignment" >&2
+                  exit 1
+                fi
+              done <<< "$alignments"
+            done < <(find "$extracted/lib/arm64-v8a" -type f -name '*.so' -print0)
+            test "$count" -gt 0
+            echo "$apk: verified $count arm64 shared libraries have PT_LOAD alignment >= 16 KB"
+          done
+
       - name: Verify APK package metadata
         shell: bash
         run: |
