@@ -89,7 +89,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and build debug and release APKs
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest assembleRelease
 
       - name: Verify APK package metadata
         shell: bash
@@ -123,6 +123,7 @@ jobs:
           name: offlinellm-enhanced-android-apks
           path: |
             app/build/outputs/apk/debug/*.apk
+            smollm/build/outputs/apk/androidTest/debug/*.apk
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/debug/*.apk.sha256
             app/build/outputs/apk/release/*.apk.sha256
