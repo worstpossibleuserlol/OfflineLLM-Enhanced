@@ -1,7 +1,7 @@
-# Builds an unsigned release APK and attaches it to a new *draft* GitHub release.
-# Run it from the Actions tab (Release > Run workflow). Then download the APK,
-# sign it locally, upload the signed APK to the draft and publish.
-name: Release
+# Builds a signed release APK and attaches it to a new *draft* GitHub release.
+# A persistent upload keystore must be stored in repository Actions secrets.
+# The workflow verifies the signature and publishes the APK with SHA-256/provenance files.
+name: Release (signed)
 
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   release:
-    name: Build unsigned APK and draft release
+    name: Build signed APK and draft release
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -82,25 +82,44 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: "17"
 
-      # NDK version is read from smollm/build.gradle.kts so it stays in sync.
-      # Khronos headers for llama.cpp's Vulkan backend (see README, "Build from source"):
-      # always the newest release tag of each, recorded in the run summary.
-      - name: Install NDK and Khronos headers
+      # Keep SDK/NDK/CMake in sync with Android CI. The NDK version is read
+      # from smollm/build.gradle.kts so the native build has one source of truth.
+      - name: Install Android SDK, NDK and Khronos headers
+        shell: bash
         run: |
-          ndk=$(grep -oP 'ndkVersionPinned = "\K[^"]+' smollm/build.gradle.kts)
-          newest() { git ls-remote --tags --refs "$1" "$2" | sed 's#.*refs/tags/##' | sort -V | tail -n1; }
-          vulkan=$(newest https://github.com/KhronosGroup/Vulkan-Headers.git 'v1.*')
-          spirv=$(newest https://github.com/KhronosGroup/SPIRV-Headers.git 'vulkan-sdk-*')
+          set -euo pipefail
+          ndk="$(grep -oP 'ndkVersionPinned = "\\K[^"]+' smollm/build.gradle.kts)"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "$sdkmanager"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --channel=3 --licenses < <(yes) >/dev/null
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --channel=3 --install \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "ndk;$ndk" \
+            "cmake;3.22.1"
+
+          newest() {
+            git ls-remote --tags --refs "$1" "$2" |
+              sed 's#.*refs/tags/##' |
+              sort -V |
+              tail -n 1
+          }
+          vulkan="$(newest https://github.com/KhronosGroup/Vulkan-Headers.git 'v1.*')"
+          spirv="$(newest https://github.com/KhronosGroup/SPIRV-Headers.git 'vulkan-sdk-*')"
+          test -n "$vulkan"
+          test -n "$spirv"
           echo "NDK $ndk, Vulkan-Headers $vulkan, SPIRV-Headers $spirv" | tee -a "$GITHUB_STEP_SUMMARY"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null
           git clone --quiet --depth 1 --branch "$vulkan" https://github.com/KhronosGroup/Vulkan-Headers.git
           git clone --quiet --depth 1 --branch "$spirv" https://github.com/KhronosGroup/SPIRV-Headers.git
           cmake -S SPIRV-Headers -B SPIRV-Headers/build -DCMAKE_INSTALL_PREFIX=SPIRV-Headers/install
           cmake --install SPIRV-Headers/build
 
-      # Also validates gradle-wrapper.jar against Gradle's published checksums.
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Configure Android release signing
