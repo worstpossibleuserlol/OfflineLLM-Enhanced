@@ -53,9 +53,9 @@ This document reports what exists in the Android source tree, what is experiment
 - Chat export/import, conversation search, assistant profiles and opt-in user-authored local memory are implemented.
 
 ### GPU benchmarks and device diagnostics
-- Settings includes an explicit on-device benchmark action. It runs the currently loaded model with a 128-token prompt, 32 generated tokens and two repetitions, then stores manufacturer/device, SoC, Android release/API level, detected Vulkan feature version, GPU label, backend and model metadata.
+- Settings includes an explicit on-device benchmark action. It runs the currently loaded model with a 128-token prompt, 32 generated tokens and two repetitions, then stores manufacturer/device, SoC, Android release/API level, detected Vulkan feature version, enumerated Vulkan physical-device name, vendor/device IDs and raw vendor-specific driverVersion value, GPU label, backend and model metadata.
 - The bounded history store keeps up to 40 records in app-private storage. CSV export quotes fields, preserves embedded newlines and neutralizes spreadsheet-formula-leading cells. Mali/Adreno-aware compatibility advice and benchmark-history policies have unit tests.
-- This is per-device measurement infrastructure, not a verified cross-device performance database. No published Mali/Adreno SKU matrix or claims of faster inference are made without measurements on the named device, model, quantization, context and backend. GPU driver versions are not currently recorded in each benchmark result.
+- This is per-device measurement infrastructure, not a verified cross-device performance database. Raw Vulkan driver identifiers are captured when the Vulkan loader can enumerate physical devices; the numeric driverVersion is not decoded into a human version because its encoding is vendor-specific. No published Mali/Adreno SKU matrix or claims of faster inference are made without measurements on the named device, model, quantization, context and backend.
 - Vulkan availability alone is not treated as proof that Vulkan is faster.
 
 ### Reliability and tests
@@ -82,7 +82,7 @@ This document reports what exists in the Android source tree, what is experiment
 - Room migration contract tests and bounded stress tests exist, but no exhaustive Android-version/device migration sweep, parser fuzzing campaign, native race detector, or physical-device thermal/low-memory stress campaign has been completed.
 - The experimental llama.cpp mtmd image/audio path still requires matching model/projector testing on physical devices.
 - OCR quality is not claimed for handwriting, non-Latin scripts, poor scans or PDFs beyond the page/render limits.
-- CI is configured to run JVM unit tests, build debug and unsigned release APKs, verify the application ID, and upload both APKs as workflow artifacts. An unsigned release build is not a signed distributable and does not replace instrumented tests on arm64 hardware or real-model inference tests.
+- CI runs JVM unit tests and Android lint, builds debug and unsigned/minified release APKs, verifies package metadata and expected arm64 native libraries, and uploads APKs plus SHA-256 checksums. The manual Release workflow now requires a persistent signing keystore from four GitHub Actions secrets, verifies the signed APK, and publishes a SHA-256 file plus build manifest on a draft release. The repository owner must configure those secrets before a signed draft can be produced. CI's unsigned release build does not replace instrumented tests on arm64 hardware or real-model inference tests.
 
 ## Current crash/build work
 
