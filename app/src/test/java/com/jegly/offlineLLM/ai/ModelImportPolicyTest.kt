@@ -87,8 +87,15 @@ class ModelImportPolicyTest {
     @Test
     fun stagingCleanupRecognizesOnlyOwnedImportPartFiles() {
         val directory = temporaryFolder.newFolder("models-cleanup")
-        val importPart = File(directory, ".model-import-abandoned.part").apply { writeText("partial") }
-        val bundledPart = File(directory, ".bundled-model-abandoned.part").apply { writeText("partial") }
+        val staleCutoff = System.currentTimeMillis() - 25L * 60L * 60L * 1000L
+        val importPart = File(directory, ".model-import-abandoned.part").apply {
+            writeText("partial")
+            setLastModified(staleCutoff)
+        }
+        val bundledPart = File(directory, ".bundled-model-abandoned.part").apply {
+            writeText("partial")
+            setLastModified(staleCutoff)
+        }
         val hfPart = File(directory, "qwen.gguf.part").apply { writeText("resumable") }
         val regular = File(directory, "qwen.gguf").apply { writeText("model") }
         val outside = File(temporaryFolder.newFolder("outside"), ".model-import-abandoned.part")
