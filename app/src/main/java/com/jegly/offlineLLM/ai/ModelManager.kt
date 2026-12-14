@@ -83,11 +83,9 @@ class ModelManager(
             // replaced only after the new staged copy passes validation.
             if (modelFile.isFile && validateGGUF(modelFile)) {
                 val fingerprint = calculateSha256(modelFile)
-                modelRegistryMutex.withLock {
-                    registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
-                }
+                val registeredFile = registerBundledModel(modelFile, fingerprint)
                 _copyProgress.value = 1f
-                return@withContext Result.success(modelFile)
+                return@withContext Result.success(registeredFile)
             }
 
             val staging = File(modelsDir, ".bundled-model-${UUID.randomUUID()}.part")
@@ -129,19 +127,16 @@ class ModelManager(
             val fingerprint = digest.digest().joinToString("") { byte ->
                 "%02x".format(byte.toInt() and 0xff)
             }
-            modelRegistryMutex.withLock {
-                ModelImportPolicy.atomicReplaceStagedFile(staging, modelFile)
-                stagedFile = null
-
-                try {
-                    registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
-                } catch (e: Exception) {
-                    modelFile.delete()
-                    throw e
-                }
+            ModelImportPolicy.atomicReplaceStagedFile(staging, modelFile)
+            stagedFile = null
+            val registeredFile = try {
+                registerBundledModel(modelFile, fingerprint)
+            } catch (e: Exception) {
+                modelFile.delete()
+                throw e
             }
             _copyProgress.value = 1f
-            Result.success(modelFile)
+            Result.success(registeredFile)
         } catch (e: kotlinx.coroutines.CancellationException) {
             stagedFile?.delete()
             _copyProgress.value = 0f
