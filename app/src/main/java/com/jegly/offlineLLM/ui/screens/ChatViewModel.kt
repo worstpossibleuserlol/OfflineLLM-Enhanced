@@ -23,6 +23,7 @@ import com.jegly.offlineLLM.utils.StoredAttachment
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import com.jegly.offlineLLM.utils.OfflineSpeechInput
 import com.jegly.offlineLLM.utils.GenerationHistory
+import com.jegly.offlineLLM.utils.LocalToolRegistry
 import com.jegly.offlineLLM.utils.MediaInputPreparer
 import com.jegly.offlineLLM.utils.PreparedMedia
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -305,6 +306,25 @@ class ChatViewModel @Inject constructor(
         if (sanitized.isBlank() && attachments.isEmpty()) return
 
         val conversation = _uiState.value.currentConversation ?: return
+
+        // Slash commands are explicit user-invoked local tools. They do not execute
+        // model-generated code and never access the network or external files.
+        val localToolResult = if (attachments.isEmpty()) {
+            LocalToolRegistry.executeSlashCommand(sanitized)
+        } else null
+        if (localToolResult != null) {
+            viewModelScope.launch {
+                chatRepository.addMessage(conversation.id, "user", sanitized)
+                chatRepository.addMessage(conversation.id, "assistant", localToolResult)
+                if (conversation.title.startsWith("Chat ") || conversation.title == "New Chat") {
+                    val title = sanitized.take(40).let { if (sanitized.length > 40) "$it..." else it }
+                    val updated = conversation.copy(title = title)
+                    chatRepository.updateConversation(updated)
+                    _uiState.update { it.copy(currentConversation = updated) }
+                }
+            }
+            return
+        }
 
         viewModelScope.launch {
             val userText = buildString {
