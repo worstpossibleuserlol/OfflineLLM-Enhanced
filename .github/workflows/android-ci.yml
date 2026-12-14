@@ -89,7 +89,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and build debug and release APKs
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
 
       - name: Verify APK package metadata
         shell: bash
@@ -104,6 +104,7 @@ jobs:
             printf '%s\n' "$badging" | grep -F "package: name='$expected_package'"
             printf '%s\n' "$badging" | grep -F "native-code: 'arm64-v8a'"
             unzip -t "$apk" >/dev/null
+            sha256sum "$apk" > "$apk.sha256"
           done
 
           # The project currently ships only arm64-v8a. Catch missing runtime
@@ -123,5 +124,7 @@ jobs:
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/debug/*.apk.sha256
+            app/build/outputs/apk/release/*.apk.sha256
           if-no-files-found: error
           retention-days: 14
