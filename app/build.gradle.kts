@@ -1,3 +1,7 @@
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -12,7 +16,7 @@ val fetchSherpaAar = tasks.register("fetchSherpaOnnxAar") {
     outputs.file(sherpaAar)
     doLast {
         fun sha256(file: File): String {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().buffered().use { input ->
                 val buffer = ByteArray(1024 * 1024)
                 while (true) {
@@ -21,16 +25,16 @@ val fetchSherpaAar = tasks.register("fetchSherpaOnnxAar") {
                     digest.update(buffer, 0, count)
                 }
             }
-            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            return digest.digest().joinToString("") { byteValue -> "%02x".format(byteValue.toInt() and 0xff) }
         }
         if (sherpaAar.isFile && sha256(sherpaAar) == sherpaAarSha256) return@doLast
 
         sherpaAar.parentFile.mkdirs()
         val temporary = File(sherpaAar.parentFile, sherpaAar.name + ".download")
         temporary.delete()
-        val connection = java.net.URL(
+        val connection = URL(
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
-        ).openConnection() as java.net.HttpURLConnection
+        ).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 20_000
             connection.readTimeout = 120_000
