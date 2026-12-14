@@ -1,6 +1,9 @@
 package com.jegly.offlineLLM.ui.screens
 
 import android.app.Application
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
@@ -11,6 +14,8 @@ import com.jegly.offlineLLM.smollm.WhisperWaveFileValidator
 import com.jegly.offlineLLM.utils.NeuralTtsEngine
 import com.jegly.offlineLLM.utils.NeuralTtsModelPolicy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -19,6 +24,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.UUID
 
 data class SpeechStudioUiState(
@@ -28,6 +34,8 @@ data class SpeechStudioUiState(
     val isImporting: Boolean = false,
     val isTranscribing: Boolean = false,
     val isSynthesizing: Boolean = false,
+    val isRecording: Boolean = false,
+    val recordingDurationSeconds: Int = 0,
     val transcript: String = "",
     val ttsText: String = "",
     val outputFile: File? = null,
@@ -42,6 +50,9 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
     private val ttsModelDirectory = File(root, "neural-tts")
     private val wavOutput = File(root, "generated-speech.wav")
     private val _state = MutableStateFlow(SpeechStudioUiState())
+    @Volatile private var recorder: AudioRecord? = null
+    @Volatile private var stopRequested = false
+    private var recordingJob: Job? = null
     val state: StateFlow<SpeechStudioUiState> = _state
 
     init { refreshState() }
@@ -106,6 +117,158 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
             refreshState()
             "Neural TTS VITS voice imported into app-private storage."
         }
+    }
+
+    fun startRecording() {
+        if (_state.value.isRecording || _state.value.isImporting || _state.value.isTranscribing) return
+        if (recordingJob?.isActive == true) return
+
+        stopRequested = false
+        recordingJob = viewModelScope.launch(Dispatchers.IO) {
+            val sampleRate = RECORDING_SAMPLE_RATE
+            val minimumBuffer = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minimumBuffer <= 0) {
+                _state.update { it.copy(error = "This device cannot initialize 16 kHz PCM recording.") }
+                return@launch
+            }
+
+            val audioRecord = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minimumBuffer, 8_192)
+            )
+            if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                audioRecord.release()
+                _state.update { it.copy(error = "Microphone recorder could not initialize.") }
+                return@launch
+            }
+
+            val temporary = File(root, "recording-" + UUID.randomUUID().toString() + ".wav.part")
+            var dataBytes = 0L
+            val buffer = ByteArray(maxOf(minimumBuffer, 8_192))
+            try {
+                RandomAccessFile(temporary, "rw").use { output ->
+                    output.setLength(0L)
+                    output.write(ByteArray(WAV_HEADER_BYTES))
+                    recorder = audioRecord
+                    audioRecord.startRecording()
+                    _state.update {
+                        it.copy(
+                            isRecording = true,
+                            recordingDurationSeconds = 0,
+                            error = null,
+                            status = "Recording locally. Stop to finish the WAV file."
+                        )
+                    }
+
+                    var lastUiUpdate = System.currentTimeMillis()
+                    while (isActive && !stopRequested && dataBytes < MAX_RECORDING_BYTES) {
+                        val count = audioRecord.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
+                        if (count < 0) throw IOException("Microphone read failed (code " + count + ").")
+                        if (count == 0) continue
+                        val writable = minOf(count.toLong(), MAX_RECORDING_BYTES - dataBytes).toInt()
+                        output.write(buffer, 0, writable)
+                        dataBytes += writable
+                        val now = System.currentTimeMillis()
+                        if (now - lastUiUpdate >= 500L) {
+                            val seconds = (dataBytes / BYTES_PER_SECOND).toInt()
+                            _state.update { it.copy(recordingDurationSeconds = seconds) }
+                            lastUiUpdate = now
+                        }
+                    }
+
+                    audioRecord.stop()
+                    writeWavHeader(output, dataBytes, sampleRate)
+                    output.fd.sync()
+                }
+
+                if (dataBytes < MIN_RECORDING_BYTES) {
+                    temporary.delete()
+                    _state.update {
+                        it.copy(
+                            isRecording = false,
+                            recordingDurationSeconds = 0,
+                            error = "Recording was too short. Record at least half a second."
+                        )
+                    }
+                } else {
+                    if (wavInput.exists() && !wavInput.delete()) throw IOException("Could not replace the previous WAV recording.")
+                    if (!temporary.renameTo(wavInput)) throw IOException("Could not finalize the recorded WAV file.")
+                    refreshState()
+                    _state.update {
+                        it.copy(
+                            isRecording = false,
+                            recordingDurationSeconds = (dataBytes / BYTES_PER_SECOND).toInt(),
+                            status = "Recording saved as a valid local PCM16 WAV file."
+                        )
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                temporary.delete()
+                throw cancelled
+            } catch (e: Exception) {
+                temporary.delete()
+                _state.update {
+                    it.copy(
+                        isRecording = false,
+                        recordingDurationSeconds = 0,
+                        error = e.message ?: "Audio recording failed.",
+                        status = null
+                    )
+                }
+            } finally {
+                recorder = null
+                runCatching { if (audioRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING) audioRecord.stop() }
+                audioRecord.release()
+                _state.update { it.copy(isRecording = false) }
+            }
+        }
+    }
+
+    fun stopRecording() {
+        stopRequested = true
+        val activeRecorder = recorder
+        if (activeRecorder != null && activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+            runCatching { activeRecorder.stop() }
+        }
+    }
+
+    private fun writeWavHeader(output: RandomAccessFile, dataBytes: Long, sampleRate: Int) {
+        require(dataBytes in 1L..MAX_RECORDING_BYTES && dataBytes <= Int.MAX_VALUE - 36L) {
+            "Recorded audio exceeds the supported WAV size."
+        }
+        output.seek(0L)
+        output.writeBytes("RIFF")
+        writeLittleEndianInt(output, (dataBytes + 36L).toInt())
+        output.writeBytes("WAVE")
+        output.writeBytes("fmt ")
+        writeLittleEndianInt(output, 16)
+        writeLittleEndianShort(output, 1)
+        writeLittleEndianShort(output, 1)
+        writeLittleEndianInt(output, sampleRate)
+        writeLittleEndianInt(output, sampleRate * 2)
+        writeLittleEndianShort(output, 2)
+        writeLittleEndianShort(output, 16)
+        output.writeBytes("data")
+        writeLittleEndianInt(output, dataBytes.toInt())
+    }
+
+    private fun writeLittleEndianInt(output: RandomAccessFile, value: Int) {
+        output.write(value and 0xff)
+        output.write((value ushr 8) and 0xff)
+        output.write((value ushr 16) and 0xff)
+        output.write((value ushr 24) and 0xff)
+    }
+
+    private fun writeLittleEndianShort(output: RandomAccessFile, value: Int) {
+        output.write(value and 0xff)
+        output.write((value ushr 8) and 0xff)
     }
 
     fun transcribe(language: String = "auto", threads: Int = 2) {
@@ -279,7 +442,18 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    override fun onCleared() {
+        stopRecording()
+        recordingJob?.cancel()
+        super.onCleared()
+    }
+
     companion object {
+        private const val RECORDING_SAMPLE_RATE = 16_000
+        private const val BYTES_PER_SECOND = RECORDING_SAMPLE_RATE * 2L
+        private const val WAV_HEADER_BYTES = 44
+        private const val MIN_RECORDING_BYTES = BYTES_PER_SECOND / 2L
+        private const val MAX_RECORDING_BYTES = BYTES_PER_SECOND * 15L * 60L
         private const val MIN_WHISPER_BYTES = 10L * 1024L * 1024L
         private const val MAX_WHISPER_BYTES = 2L * 1024L * 1024L * 1024L
         private const val MAX_TTS_MODEL_BYTES = 1024L * 1024L * 1024L
