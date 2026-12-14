@@ -22,6 +22,7 @@ class CrashReportFormatterTest {
         )
 
         assertTrue(report.contains("Android: 16 (API 36)"))
+        assertTrue(report.contains("App: unknown (0)"))
         assertTrue(report.contains("java.lang.IllegalStateException"))
         assertTrue(report.contains("App.kt:42"))
         assertTrue(report.contains("never uploaded automatically"))
