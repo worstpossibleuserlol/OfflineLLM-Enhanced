@@ -9,6 +9,7 @@ import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 import android.net.Uri
@@ -31,6 +32,7 @@ import java.io.StringReader
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 
 @Serializable
@@ -68,6 +70,35 @@ internal object ImageOcrPolicy {
             sample = sample shl 1
         }
         return sample
+    }
+}
+
+/**
+ * Keeps ML Kit's recognizer alive while any task still reads a bitmap. A timeout
+ * stops waiting on the caller, but does not imply that the native task stopped.
+ */
+private class OcrRecognizerLease(private val recognizer: TextRecognizer) {
+    private val activeTasks = AtomicInteger(0)
+    private val closeRequested = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+
+    fun track(bitmap: Bitmap): () -> Unit {
+        activeTasks.incrementAndGet()
+        return {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            if (activeTasks.decrementAndGet() == 0) closeIfReady()
+        }
+    }
+
+    fun close() {
+        closeRequested.set(true)
+        closeIfReady()
+    }
+
+    private fun closeIfReady() {
+        if (closeRequested.get() && activeTasks.get() == 0 && closed.compareAndSet(false, true)) {
+            recognizer.close()
+        }
     }
 }
 
@@ -379,28 +410,24 @@ object DocumentTextExtractor {
             }
         ) ?: return null
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val task = try {
-            recognizer.process(InputImage.fromBitmap(bitmap, 0))
-        } catch (failure: Exception) {
-            recognizer.close()
-            bitmap.recycle()
-            throw failure
-        }
+        val lease = OcrRecognizerLease(recognizer)
+        var handedToRecognizer = false
         try {
-            val result = awaitOcrTask(task) { bitmap.recycle() }
+            val task = recognizer.process(InputImage.fromBitmap(bitmap, 0))
+            val releaseImage = lease.track(bitmap)
+            handedToRecognizer = true
+            val result = awaitOcrTask(task, releaseImage)
             return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
                 .takeIf { it.isNotBlank() }
                 ?.let { "Image OCR (Latin-script on-device recognizer):\n$it" }
         } finally {
-            recognizer.close()
+            if (!handedToRecognizer && !bitmap.isRecycled) bitmap.recycle()
+            // On timeout, this defers close until the in-flight ML Kit task
+            // invokes its completion callback and releases the bitmap.
+            lease.close()
         }
     }
 
-    /**
-     * Waits for a bounded amount of time without recycling bitmap input while
-     * ML Kit may still be reading it. On timeout/cancellation, native-image
-     * cleanup is deferred until the recognizer task reaches a terminal state.
-     */
     private fun <T> awaitOcrTask(task: Task<T>, releaseImage: () -> Unit): T {
         try {
             return Tasks.await(task, OCR_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -448,6 +475,7 @@ object DocumentTextExtractor {
         val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(descriptor)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val lease = OcrRecognizerLease(recognizer)
         try {
             val output = StringBuilder()
             val pages = minOf(renderer.pageCount, MAX_OCR_PAGES)
@@ -463,8 +491,9 @@ object DocumentTextExtractor {
                     try {
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         val task = recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                        val releaseImage = lease.track(bitmap)
                         handedToRecognizer = true
-                        val result = awaitOcrTask(task) { bitmap.recycle() }
+                        val result = awaitOcrTask(task, releaseImage)
                         if (result.text.isNotBlank()) {
                             output.append("Page ").append(index + 1).append('\n')
                                 .append(result.text).append('\n')
@@ -482,7 +511,7 @@ object DocumentTextExtractor {
             }
             return output.toString().take(MAX_TEXT_CHARS)
         } finally {
-            recognizer.close()
+            lease.close()
             renderer.close()
             descriptor.close()
         }
