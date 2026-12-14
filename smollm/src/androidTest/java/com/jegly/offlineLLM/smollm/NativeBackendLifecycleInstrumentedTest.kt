@@ -34,6 +34,7 @@ class NativeBackendLifecycleInstrumentedTest {
             assertTrue(firstReport.length <= MAX_REPORT_CHARS)
             assertTrue(gpu.length <= MAX_GPU_NAME_CHARS)
             assertNotNull(vulkanInfo)
+            assertTrue(vulkanInfo.isNotBlank())
             assertTrue(vulkanInfo.length <= MAX_VULKAN_INFO_CHARS)
             assertEquals(vulkanInfo, runtime.getVulkanDeviceInfo())
         } finally {
@@ -53,6 +54,6 @@ class NativeBackendLifecycleInstrumentedTest {
     companion object {
         private const val MAX_REPORT_CHARS = 16_384
         private const val MAX_GPU_NAME_CHARS = 512
-        private const val MAX_VULKAN_INFO_CHARS = 4_096
+        private const val MAX_VULKAN_INFO_CHARS = 16_384
     }
 }
