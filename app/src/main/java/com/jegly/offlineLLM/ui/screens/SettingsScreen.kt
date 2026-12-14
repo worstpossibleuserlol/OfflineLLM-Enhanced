@@ -637,6 +637,7 @@ fun SettingsScreen(
                             availableRamBytes = report.availableRamBytes,
                             totalRamBytes = report.totalRamBytes,
                             supportedAbis = report.supportedAbis,
+                            cpuCores = Runtime.getRuntime().availableProcessors(),
                             vulkanSupported = report.vulkanSupported,
                             gpuEnabled = uiState.useGpu,
                             gpuBackend = uiState.gpuDeviceName,
@@ -663,6 +664,10 @@ fun SettingsScreen(
                                 "Suggested starting context: ${fit.recommendedContextSize} tokens",
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            Text(
+                                "Suggested CPU threads: ${fit.recommendedCpuThreads}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                             fit.recommendations.forEach { note ->
                                 Text(
                                     "• $note",
@@ -675,9 +680,16 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (uiState.contextSize != fit.recommendedContextSize) {
-                                TextButton(onClick = { viewModel.setContextSize(fit.recommendedContextSize) }) {
-                                    Text("Apply suggested context")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (uiState.contextSize != fit.recommendedContextSize) {
+                                    TextButton(onClick = { viewModel.setContextSize(fit.recommendedContextSize) }) {
+                                        Text("Apply context")
+                                    }
+                                }
+                                if (uiState.numThreads != fit.recommendedCpuThreads) {
+                                    TextButton(onClick = { viewModel.setNumThreads(fit.recommendedCpuThreads) }) {
+                                        Text("Apply threads")
+                                    }
                                 }
                             }
                         }

@@ -14,6 +14,7 @@ data class ModelFitInput(
     val availableRamBytes: Long,
     val totalRamBytes: Long,
     val supportedAbis: List<String>,
+    val cpuCores: Int = 4,
     val vulkanSupported: Boolean,
     val gpuEnabled: Boolean,
     val gpuBackend: String,
@@ -25,6 +26,7 @@ data class ModelFitAssessment(
     val estimatedWorkingSetBytes: Long,
     val availableRamBytes: Long,
     val recommendedContextSize: Int,
+    val recommendedCpuThreads: Int,
     val recommendations: List<String>
 )
 
@@ -66,6 +68,14 @@ object ModelCompatibilityAdvisor {
         }
         val modelContextCap = input.modelContextSize.coerceIn(512, 131072)
         val recommendedContext = minOf(suggestedContext, modelContextCap)
+        val coreCount = input.cpuCores.coerceAtLeast(1)
+        val thermalPressure = input.thermalStatus.lowercase() in
+            setOf("severe", "critical", "emergency", "shutdown")
+        val recommendedThreads = if (thermalPressure || level == ModelFitLevel.HIGH_PRESSURE) {
+            minOf(coreCount, 2)
+        } else {
+            (coreCount / 2).coerceIn(1, minOf(coreCount, 8))
+        }
 
         val notes = mutableListOf<String>()
         when (level) {
@@ -81,6 +91,10 @@ object ModelCompatibilityAdvisor {
             notes += "Vulkan was not detected. Keep GPU offload disabled and use the CPU backend."
         } else if (input.gpuEnabled && input.gpuBackend.isBlank()) {
             notes += "GPU offload is selected but no GPU backend name was reported. CPU fallback may be required."
+        } else if (input.gpuEnabled && input.gpuBackend.contains("mali", ignoreCase = true)) {
+            notes += "Mali GPU detected: start with conservative layer offload and compare CPU/Vulkan on this exact device and driver."
+        } else if (input.gpuEnabled && input.gpuBackend.contains("adreno", ignoreCase = true)) {
+            notes += "Adreno GPU detected: benchmark CPU against Vulkan before increasing layer offload; driver and model results vary."
         }
         if (input.thermalStatus.lowercase() in setOf("severe", "critical", "emergency", "shutdown")) {
             notes += "The device reports high thermal pressure. Let it cool before long generations."
@@ -97,6 +111,7 @@ object ModelCompatibilityAdvisor {
             estimatedWorkingSetBytes = max(estimated, 0L),
             availableRamBytes = available,
             recommendedContextSize = recommendedContext,
+            recommendedCpuThreads = recommendedThreads,
             recommendations = notes.distinct()
         )
     }
