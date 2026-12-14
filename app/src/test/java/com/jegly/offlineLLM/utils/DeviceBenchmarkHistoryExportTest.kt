@@ -13,6 +13,7 @@ class DeviceBenchmarkHistoryExportTest {
         androidRelease = "16",
         apiLevel = 36,
         vulkanVersion = "1.3.0",
+        gpuDriverInfo = "Mali-G610 | vendor=0x13b5 device=0x7093 driverVersionRaw=0x00000001",
         modelSha256 = "a".repeat(64),
         modelSizeBytes = 1_234_567L,
         contextSize = 4096,
@@ -39,6 +40,7 @@ class DeviceBenchmarkHistoryExportTest {
         assertTrue(csv.contains("\"aaaaaaaa"))
         assertTrue(csv.contains("\"4096\""))
         assertTrue(csv.contains("\"light\""))
+        assertTrue(csv.contains("Mali-G610 | vendor=0x13b5 device=0x7093 driverVersionRaw=0x00000001"))
         assertTrue(csv.contains("\"8589934592\""))
         assertTrue(csv.contains("\"3221225472\""))
         assertTrue(csv.contains("\"PP 128: 42.5 t/s\nTG 32: 8.1 t/s\""))
@@ -61,6 +63,7 @@ class DeviceBenchmarkHistoryExportTest {
         assertTrue(exported.contains("\"contextSize\": 4096"))
         assertTrue(exported.contains("\"modelSizeBytes\": 1234567"))
         assertTrue(exported.contains("\"thermalStatus\": \"light\""))
+        assertTrue(exported.contains("\"gpuDriverInfo\": \"Mali-G610"))
         assertTrue(exported.contains("\"totalRamBytes\": 8589934592"))
     }
 }
