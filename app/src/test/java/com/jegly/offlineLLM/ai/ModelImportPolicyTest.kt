@@ -85,6 +85,23 @@ class ModelImportPolicyTest {
     }
 
     @Test
+    fun stagingCleanupRecognizesOnlyOwnedImportPartFiles() {
+        val directory = temporaryFolder.newFolder("models-cleanup")
+        val importPart = File(directory, ".model-import-abandoned.part").apply { writeText("partial") }
+        val bundledPart = File(directory, ".bundled-model-abandoned.part").apply { writeText("partial") }
+        val hfPart = File(directory, "qwen.gguf.part").apply { writeText("resumable") }
+        val regular = File(directory, "qwen.gguf").apply { writeText("model") }
+        val outside = File(temporaryFolder.newFolder("outside"), ".model-import-abandoned.part")
+            .apply { writeText("do not touch") }
+
+        assertTrue(ModelImportPolicy.isAbandonedImportStagingFile(importPart, directory))
+        assertTrue(ModelImportPolicy.isAbandonedImportStagingFile(bundledPart, directory))
+        assertFalse(ModelImportPolicy.isAbandonedImportStagingFile(hfPart, directory))
+        assertFalse(ModelImportPolicy.isAbandonedImportStagingFile(regular, directory))
+        assertFalse(ModelImportPolicy.isAbandonedImportStagingFile(outside, directory))
+    }
+
+    @Test
     fun comparesOnlyValidSha256Fingerprints() {
         val hash = "a".repeat(64)
         assertTrue(ModelImportPolicy.hasSameFingerprint(hash, hash.uppercase()))
