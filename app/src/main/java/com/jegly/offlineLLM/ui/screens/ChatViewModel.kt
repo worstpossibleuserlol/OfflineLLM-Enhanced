@@ -205,9 +205,9 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadModelForConversation(conversation: Conversation) {
+    private suspend fun loadModelForConversation(conversation: Conversation): Boolean {
         val modelId = settingsRepository.activeModelId
-        if (modelId == -1L) return
+        if (modelId == -1L) return false
 
         val profileId = conversation.systemPromptKey
             .takeIf { it.startsWith("profile:") }
@@ -221,28 +221,25 @@ class ChatViewModel @Inject constructor(
             settingsRepository.translatorFrom,
             settingsRepository.translatorTo,
         )
-        val systemPrompt = baseSystemPrompt.let {
-            if (settingsRepository.mathLatexHints)
-                "$" + "it\\nFor mathematical expressions, always use \\$...\\$ for inline math and \\$\\$...\\$\\$ for block math."
-            else it
-        }
+        val systemPrompt = if (settingsRepository.mathLatexHints) {
+            baseSystemPrompt + "\nFor mathematical expressions, use dollar-delimited inline LaTeX and double-dollar-delimited block LaTeX."
+        } else baseSystemPrompt
 
         val messages = chatRepository.getMessagesSync(conversation.id)
         val history = messages.map { it.role to it.content }
-        val loaded = CompletableDeferred<Unit>()
+        val loaded = CompletableDeferred<Boolean>()
         modelManager.loadModel(
             modelId = modelId,
             systemPrompt = systemPrompt,
             conversationHistory = history,
-            onSuccess = { loaded.complete(Unit) },
+            onSuccess = { loaded.complete(true) },
             onError = { error ->
                 _uiState.update { it.copy(errorMessage = error.message) }
-                loaded.completeExceptionally(error)
+                loaded.complete(false)
             }
         )
-        // Wait until the native context is actually ready. Callers such as edit-and-regenerate
-        // must not dispatch a new prompt into a model that is still loading.
-        loaded.await()
+        // Callers that append a new prompt must wait for the native context.
+        return loaded.await()
     }
 
     private suspend fun deleteStoredAttachments(attachments: List<StoredAttachment>) {
@@ -597,7 +594,10 @@ class ChatViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                loadModelForConversation(conversation)
+                if (!loadModelForConversation(conversation)) {
+                    _uiState.update { it.copy(errorMessage = it.errorMessage ?: "Model did not finish loading; edited message was not sent.") }
+                    return@launch
+                }
                 sendMessage(cleanText)
             } catch (e: Exception) {
                 _uiState.update {
