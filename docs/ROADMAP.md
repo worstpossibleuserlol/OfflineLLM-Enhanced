@@ -1,228 +1,139 @@
 # OfflineLLM Enhanced — detailed roadmap
 
-This is the working backlog for the fork. It is intentionally broader than the current implementation. A planned item is not a completed feature.
+This roadmap separates source-integrated work from work that still needs native implementation, automated verification or physical-device testing.
 
 ## Status vocabulary
 
-- **Inherited** — already present in upstream.
-- **Implemented in source** — code exists in this fork, but may still need Android build and device verification.
-- **Experimental** — integration exists but compatibility/runtime behaviour is not verified.
+- **Inherited** — retained from upstream.
+- **Implemented in source** — implementation exists in this fork.
+- **Experimental** — implementation exists, but runtime/device compatibility is not fully verified.
+- **Validation needed** — source exists; CI or real-device evidence is still required.
 - **Planned** — not implemented.
-- **Blocked** — depends on native work or a compatibility decision.
 
-## 1. App foundation
+## 1. App foundation and reliability
 
-- [x] Preserve upstream Jetpack Compose chat and settings.
-- [x] Keep the upstream screen layout while applying OfflineLLM Enhanced branding and an adaptive monochrome launcher layer.
-- [x] Keep Room database and conversation history.
-- [x] Keep llama.cpp JNI inference runtime.
+- [x] Preserve the upstream Jetpack Compose chat and settings UI.
+- [x] Retain Room persistence, conversation history and llama.cpp JNI inference.
 - [x] Keep encrypted settings and optional biometric lock.
-- [ ] Room migration tests for every schema version.
-- [ ] Conversation export/import round-trip tests.
-- [ ] Model load/unload lifecycle tests.
-- [x] Reject overlapping generation requests before they share the native completion context.
-- [ ] Cancellation and repeated-load stress tests.
-- [x] Record a bounded, local-only last-crash report before delegating to Android's default fatal handler.
-- [ ] Startup and native-load crash diagnostics.
-- [ ] Dependency and licence inventory automation.
+- [x] Record bounded local crash diagnostics before delegating to Android's previous fatal handler.
+- [x] Reject overlapping generation requests on the single native inference context.
+- [x] Serialize native inference load, generation and unload lifecycle operations.
+- [x] Serialize ONNX embedding calls against native session disposal.
+- [x] Close an ONNX session when its imported model fails post-creation validation.
+- [ ] Add stress tests for rapid navigation, repeated load/unload, cancellation and memory pressure.
+- [ ] Add parser fuzzing, JNI boundary tests and Android instrumentation coverage.
+- [ ] Add dependency/license scanning and reproducible signed-release provenance.
 
-**Acceptance:** existing chats migrate safely and baseline text generation remains functional.
+**Acceptance:** no overlapping use/free of native model/session state; crash reports remain local and bounded.
 
-## 2. Model library and GGUF management
+## 2. Model catalogue and GGUF management
 
-- [x] Expose GGUF architecture, tensor count and SHA-256 fingerprint in the existing model library.
-- [ ] Local model library with architecture, quantization, size and path.
-- [ ] Model tags, favourites and collections.
-- [x] Reject duplicate imports using validated SHA-256 fingerprints.
-- [ ] Resumable import with progress, pause and cancel.
-- [x] Free-space checks before large imports.
-- [ ] Sidecar association and compatibility metadata.
+- [x] Local GGUF import, model metadata, SHA-256 fingerprints and duplicate detection.
+- [x] Public Hugging Face GGUF catalogue and repository/file listing.
+- [x] Explicit public GGUF downloads with pause/resume partial files, ETag/Range continuation and integrity checks.
+- [x] Gated repositories are clearly marked and not presented as anonymously downloadable.
+- [ ] Hugging Face authentication for private/gated repositories, with secure token storage and explicit scope review.
+- [ ] Model tags, favourites, collections and sidecar association.
 - [ ] Model profiles for context, threads, GPU layers and KV cache.
-- [x] Safe model removal that unloads the active model and restricts deletion to the app's model directory.
-- [ ] Storage usage reporting.
-- [ ] GGUF malformed-file validation.
-- [ ] User-configurable storage budgets.
-- [ ] Small known-good model startup fixtures.
+- [ ] Download queue, concurrent-download policy and storage budget management.
+- [ ] Expanded GGUF parser validation and model-format compatibility fixtures.
 
-**Acceptance:** imports are atomic; incomplete files are never registered as valid models.
+**Acceptance:** an interrupted download cannot be registered as a valid model; only verified complete files are promoted.
 
-## 3. Hardware and runtime optimization
+## 3. Runtime architecture and acceleration
 
-- [x] Preserve ARM CPU kernel dispatch.
-- [x] Preserve opt-in Vulkan offload and CPU fallback.
-- [x] Add SoC, ABI, RAM, Vulkan and thermal diagnostics.
-- [ ] Mali/Adreno driver reporting with confidence levels.
-- [ ] Per-model CPU/Vulkan benchmark profiles.
-- [x] Conservative model-file/RAM estimate with explicit limits (not an architecture-aware KV-cache estimator).
-- [x] Applyable context suggestions from available RAM and model context metadata.
-- [ ] Thermal warnings and workload throttling.
-- [ ] Battery-aware inference options.
-- [ ] CPU/Vulkan/hybrid comparison reports.
-- [ ] Performance history graphs and export.
-- [ ] Backend failure classification and CPU rollback.
-- [ ] Driver-specific regression tracking.
-- [x] Show a conservative model-fit estimate and applyable context/thread suggestions in Settings.
+- [x] Preserve ARM CPU feature dispatch and optional Vulkan llama.cpp backend.
+- [x] Retry model loading on CPU after GPU-load failure.
+- [x] Record backend and device metadata with generation/benchmark history.
+- [ ] Integrate MLC-LLM as a real Android inference backend with a supported model import/convert path.
+- [ ] Integrate MNN as a real Android inference backend with operator/model-format compatibility reporting.
+- [ ] Introduce a runtime adapter contract only alongside working load/generate/cancel/unload implementations.
+- [ ] Implement runtime selection, model-to-runtime compatibility checks and migration of runtime-specific settings.
+- [ ] Add per-backend parity tests for streaming, sampling, cancellation and structured output.
+- [ ] Add backend failure classification and safe fallback without reusing a failed native context.
 
-**Acceptance:** recommendations come from the exact device/backend measurements. GPU acceleration is never forced by GPU name alone.
+**Acceptance:** a backend is offered only when its native library builds, the model is supported, and smoke tests demonstrate load, inference, cancellation and cleanup.
 
-## 4. Attachments and local files
+## 4. Mali/Adreno profiling and benchmarks
 
-- [x] Multi-file Storage Access Framework picker.
-- [x] Per-file grants rather than broad storage permission.
-- [x] Bounded private copy, MIME classification and SHA-256.
-- [x] Message attachment metadata in Room.
-- [x] JSON chat backup metadata.
-- [ ] Richer previews and processing state.
-- [ ] Image thumbnails and video preview frames.
-- [ ] Audio metadata and duration.
-- [ ] Retry/remove individual attachments.
-- [ ] Per-chat attachment manager.
-- [ ] Secure deletion and orphan cleanup tests.
-- [ ] Large-file import queue.
-- [ ] Preflight format and size diagnostics.
-- [ ] User-configurable file size limits.
+- [x] Collect device ABI, CPU, memory, Vulkan/backend and thermal metadata.
+- [x] Store bounded benchmark history.
+- [x] Provide conservative model-fit and context/thread guidance.
+- [ ] Collect reproducible Mali and Adreno per-device benchmark results.
+- [ ] Record GPU model, driver, Android version, SoC, model, quantization, context, backend, tokens/sec, memory and thermal state.
+- [ ] Add cold/warm load, prompt processing, generation and sustained thermal test profiles.
+- [ ] Add benchmark comparison/export and regression detection.
+- [ ] Add Mali/Adreno CPU-vs-Vulkan parity and crash regression coverage.
 
-**Acceptance:** unsupported and skipped files are clearly identified, and removal cleans up related index entries.
+**Acceptance:** no performance ranking or compatibility label without measurements from the identified device and settings.
 
-## 5. Documents and retrieval
+## 5. Attachments, documents, OCR and RAG
 
-- [x] Bounded plain-text and source extraction.
-- [x] Text extraction from eligible PDFs.
-- [x] DOCX, XLSX and PPTX Open XML extraction.
-- [x] Overlapping document chunks.
-- [x] Local lexical ranking and source-labelled excerpts.
-- [x] Tokenize each indexed chunk once per retrieval request to reduce repeated CPU work.
-- [x] Retrieved text treated as untrusted content.
-- [ ] Offline OCR for scanned PDFs.
-- [ ] Legacy binary Office support, subject to safe parser selection.
-- [ ] EPUB, RTF and archive imports with strict limits.
-- [ ] Page, slide, sheet and cell citations.
-- [ ] Document include/exclude filters.
-- [ ] Local embedding model support.
-- [ ] Persistent vector search.
-- [ ] Hybrid lexical + vector search.
-- [ ] Optional local reranking.
-- [ ] Index versioning, rebuild and corruption recovery.
-- [ ] Knowledge-base backup and restore.
-- [ ] Retrieval and citation evaluation fixtures.
-- [x] Cap the lexical index size and per-document chunk count to bound local storage and memory.
+- [x] Multi-file Storage Access Framework import into private app storage.
+- [x] Bounded text/source, PDF, DOCX, XLSX and PPTX extraction.
+- [x] Local scanned-PDF OCR through PdfRenderer and ML Kit Latin recognition (12-page/1440-pixel/30-second bounds).
+- [x] Overlapping text chunks and source-labelled retrieval excerpts.
+- [x] Bounded local lexical retrieval.
+- [x] User-imported ONNX sentence embedding model and vocabulary support.
+- [x] Hybrid semantic and lexical retrieval.
+- [x] Index rebuild and local semantic embedding lifecycle management.
+- [ ] Persistent vector-store migration beyond the bounded JSON chunk index.
+- [ ] Local reranking and retrieval/citation quality evaluation.
+- [ ] Page, slide, sheet and cell-level citations.
+- [ ] EPUB/RTF and legacy binary Office support after parser/security review.
+- [ ] General image OCR and broader multilingual OCR model selection.
+- [ ] Knowledge-base export/restore and corruption recovery.
 
-**Acceptance:** answers cite source files and locations where available; unsupported and scanned-only documents are reported honestly.
+**Acceptance:** extraction limits and OCR language limitations are visible; retrieved content remains untrusted input and cites its source.
 
-## 6. Image, video and audio
+## 6. Voice and multimodal
 
-- [x] .mmproj sidecar import and GGUF magic check.
-- [x] Pass sidecar path through model loading.
-- [x] Kotlin media-input descriptor.
-- [x] Bounded image decode and resize.
-- [x] Timestamp-labelled video keyframes.
-- [x] Native mtmd context and JNI media entry point in source.
-- [x] Per-turn media input limit.
-- [ ] Verify Android CMake build of mtmd target.
-- [ ] Test supported vision models and matching projectors.
-- [ ] Test EXIF, orientation, alpha and extreme aspect ratios.
-- [ ] Multi-image comparison tests.
-- [ ] Configurable video sampling and scene-change sampling.
-- [ ] Subtitle ingestion and timestamp-aware summaries.
-- [ ] Video audio-track extraction.
-- [ ] Audio format probing and sample-rate conversion.
-- [ ] Per-model audio capability tests.
-- [ ] Context/token budgeting for high-resolution media.
-- [ ] Capability detection before enabling controls.
-- [ ] Native cancellation and progress callbacks.
-- [ ] CPU/Vulkan multimodal memory and thermal tests.
+- [x] Android on-device microphone recognition where supported.
+- [x] Whisper.cpp native runtime integration through Speech Studio.
+- [x] Sherpa-ONNX VITS neural TTS integration.
+- [x] Bounded WAV recording/import and local transcription/synthesis workflows.
+- [ ] Bundle or provision named Whisper/VITS model weights with explicit storage/license review; currently weights are user-imported.
+- [ ] Add language/model compatibility discovery and voice management.
+- [ ] Add VAD, push-to-talk interruption and full-duplex voice after latency and battery testing.
+- [x] Experimental llama.cpp mtmd image/audio path and sampled video keyframes.
+- [ ] Validate exact model/projector combinations and native cancellation on physical devices.
+- [ ] Video audio-track extraction and robust audio resampling.
 
-**Acceptance:** only compatible model/projector pairs enable media inference; text-only chats remain stable; outputs are checked against known fixtures.
+**Acceptance:** offline speech features never silently fall back to cloud services; model weights are clearly distinguished from bundled runtime code.
 
-## 7. Voice experience
+## 7. Chat and structured tools
 
-- [x] Microphone permission requested on demand.
-- [x] Android on-device speech recognition when available.
-- [x] Transcription returned to the composer for review.
-- [x] TTS rate and pitch controls.
-- [ ] Clear listening, processing and error states.
-- [ ] Push-to-talk and interruption.
-- [ ] Optional partial transcription.
-- [ ] Language selection and recognizer capability checks.
-- [ ] Offline voice engine discovery.
-- [ ] Evaluate bundled offline ASR cost and compatibility.
-- [ ] Evaluate bundled neural TTS and selectable voices.
-- [ ] Audio-file transcription.
-- [ ] Read-aloud queue, pause, resume and stop.
-- [ ] Voice latency, memory and battery benchmarks.
-- [ ] Full-duplex voice after capability validation.
+- [x] Branch a conversation at a selected message.
+- [x] Edit a user message and regenerate that turn and subsequent history.
+- [x] Require reattachment of original files when branching histories with attachments.
+- [x] Grammar-constrained function-call output with JSON parsing and validation.
+- [x] Bounded JSON Schema subset with fail-closed handling for unsupported keywords.
+- [x] Whitelisted local tools and user approval before execution.
+- [ ] Broaden schema support only with matching grammar and validator tests.
+- [ ] Add tool-call audit history, visible timeouts, cancellation and recovery.
+- [ ] Add response alternatives/compare mode, chat folders, pins and archive.
+- [ ] Add per-chat runtime settings and long-chat summaries.
 
-**Acceptance:** speech remains opt-in and has no silent online fallback.
+**Acceptance:** model output alone never authorizes side effects; unsupported schemas must fail closed.
 
-## 8. Assistants, chat and personalization
+## 8. Privacy and release engineering
 
-- [x] Encrypted custom assistant profiles.
-- [x] Create, edit, select and delete profiles.
-- [x] New conversations retain selected profile.
-- [ ] Per-profile model and generation settings.
-- [x] Versioned JSON profile import/export with bounds and duplicate detection.
-- [ ] Profile duplication.
-- [ ] Optional assistant avatar and colour.
-- [ ] Chat pin/archive improvements.
-- [ ] Edit-and-regenerate with clear history semantics.
-- [ ] Response branching and compare mode.
-- [ ] Prompt templates and reusable snippets.
-- [ ] Per-chat temporary system prompt overrides.
-- [ ] Per-message token/context usage details.
-- [ ] Conversation search filters and export selection.
-- [x] User-authored local memory notes with opt-in prompt insertion, encrypted storage, edit/delete and strict context limits.
-- [ ] User-controlled long-chat summaries.
-- [x] Memory review/edit/delete before persistent memory is introduced.
+- [x] Keep local inference and local document/voice processing on-device.
+- [x] Declare INTERNET only for explicit public Hugging Face catalogue searches/downloads.
+- [x] Store model downloads, attachments, retrieval data and crash reports in app-private storage.
+- [x] Avoid automatic crash uploads and telemetry uploads.
+- [ ] Add instrumented migration tests across supported Android versions.
+- [ ] Add offline-runtime tests with network disabled.
+- [ ] Add memory/thermal tests on low-, mid- and high-tier devices.
+- [ ] Add signed release builds, APK checksums and provenance.
+- [ ] Publish tested runtime/model/device compatibility tables.
 
-**Acceptance:** profile and memory changes are inspectable, reversible and correctly scoped.
+**Acceptance:** network activity is limited to a user-initiated feature; no model inference or document processing is sent to a cloud service.
 
-## 9. Structured outputs, tools and workflows
+## Explicitly out of scope without separate review
 
-- [ ] JSON mode with strict parser validation.
-- [ ] Schema-constrained decoding where supported.
-- [ ] Tool/function-call data structures.
-- [ ] Tool registry with schemas and permissions.
-- [ ] Explicit user approval before side effects.
-- [x] Explicit /calc command using a bounded arithmetic parser.
-- [ ] Local file and document lookup tools.
-- [x] Explicit /date and /time local utility commands.
-- [ ] Tool-call transcript and audit history.
-- [ ] Timeouts, cancellation and recovery.
-- [ ] Safe multi-step workflow limits.
-- [x] Keep initial local tools user-invoked; no model-generated command execution.
-- [ ] Optional local HTTP endpoint after security review.
-- [ ] Local OpenAI-compatible API as explicit opt-in only.
-
-**Acceptance:** model output alone never authorizes a side effect. Every tool has scope, approval, timeout and visible results.
-
-## 10. Privacy, diagnostics and release engineering
-
-- [x] No INTERNET, ACCESS_NETWORK_STATE or ACCESS_WIFI_STATE permission in app manifest.
-- [x] New content stored in app-private directories.
-- [x] Local generation diagnostics.
-- [x] Copyable diagnostics report excluding chat and attachment content.
-- [x] Copy the last fatal-crash report manually from Settings.
-- [x] Live generation throughput feedback and keep-screen-on only while generating.
-- [x] Implementation status documentation.
-- [ ] Room migration tests.
-- [ ] Parser fuzzing and ZIP-bomb fixtures.
-- [ ] JNI boundary tests.
-- [ ] Model/projector compatibility matrix.
-- [ ] CPU/Vulkan parity tests.
-- [ ] Physical-device thermal, RAM and battery tests.
-- [ ] Offline network-denial tests.
-- [ ] Dependency and licence scanning.
-- [ ] Reproducible release build instructions.
-- [ ] APK signature and SHA-256 workflow.
-- [ ] Release provenance and build environment details.
-- [ ] Upgrade tests across Android API 33+.
-
-**Acceptance:** builds are reproducible, tests are visible and compatibility claims refer to tested devices.
-
-## Explicitly out of scope without separate approval
-
-- Always-on microphones or background recording.
-- Silent network access or hidden cloud inference.
-- Automatic execution of arbitrary model-generated shell/code.
-- GPU forcing based only on Mali/Adreno model names.
-- Claims that unsupported formats or untested model/projector pairs are understood.
+- Always-on microphone or hidden background recording.
+- Silent cloud inference.
+- Arbitrary model-generated shell/code execution.
+- GPU forcing based only on Mali/Adreno branding.
+- Claims about untested models, projectors, devices or drivers.

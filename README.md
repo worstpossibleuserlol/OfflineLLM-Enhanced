@@ -22,7 +22,7 @@
 
 > **This is a development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM).** It preserves the upstream Kotlin application, Jetpack Compose interface, Room persistence and llama.cpp runtime. The work here extends that app; it is not a replacement UI or an unrelated codebase.
 >
-> **Verification status (14 December 2026):** [Android CI run 49210826900](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210826900) passed on branch head [cf6db48f](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/cf6db48f82827f086fdb92a109d87e96b4d890fe). The run completed Android SDK/NDK and Vulkan toolchain setup, Gradle, Kotlin/native compilation, testDebugUnitTest, and assembleDebug; it uploaded the offlinellm-enhanced-debug artifact. This is a CI debug build, not a signed release. No physical-device test, real-model multimodal test, or Mali/Adreno benchmark is claimed. The llama.cpp mtmd image/audio path remains experimental.
+> **Verification status (14 December 2026):** Recent CI runs exposed ONNX tensor validation and native-library packaging failures. The latest reliability commits address those issues, serialize ONNX session use against teardown, and add a deterministic interrupted-download/resume test. Check the live [Android CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the latest result; do not treat a pending run as a pass. No signed release or physical-device Mali/Adreno benchmark is claimed. The llama.cpp mtmd image/audio path remains experimental.
 
 ## ✦ Project overview
 
@@ -32,13 +32,16 @@ The upstream app already provides local GGUF model import, llama.cpp inference, 
 
 This fork adds or develops:
 
-- Multi-file attachment handling with private app storage and file integrity metadata.
-- Local extraction for text, PDF and common Open XML Office documents.
-- A local chunk index and source-labelled document retrieval.
-- On-device speech input and configurable Android TTS output.
-- Reusable assistant profiles stored in encrypted preferences.
-- Device diagnostics and local generation history.
+- A public Hugging Face GGUF catalogue with explicit downloads, resumable partial files, ETag/Range continuation and integrity checks.
+- Multi-file attachment handling with private app storage, integrity metadata and bounded extraction.
+- Scanned-PDF OCR, optional ONNX sentence embeddings, local semantic/lexical hybrid retrieval and source-labelled excerpts.
+- Whisper.cpp transcription and Sherpa-ONNX VITS neural TTS workflows; model weights are imported separately by the user.
+- Bounded schema-constrained function calling with registered local tools and explicit approval.
+- Chat branching and edit/regenerate workflows.
+- Device/runtime diagnostics, benchmark history and crash reporting.
 - An experimental native image/audio pipeline using the pinned llama.cpp mtmd API, with video represented by sampled keyframes.
+
+MLC-LLM and MNN are **not yet integrated**. llama.cpp remains the only wired inference backend.
 
 The design rule is: **a feature must perform real work, report its limits and remain local by default.** A file picker does not automatically mean the model understood a file. Vulkan availability does not guarantee higher speed. A planned item is not a shipped feature.
 
@@ -91,8 +94,12 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Model library | GGUF architecture/tensor metadata, fingerprinting, duplicate SHA-256 rejection and safe deletion |
 | Model preflight | Conservative weight/RAM fit estimate, suggested context and CPU threads, GPU and thermal warnings |
 | Documents | Bounded text, source, text-PDF, DOCX, XLSX and PPTX extraction |
-| Retrieval | Local chunk index capped at 32 MiB / 20,000 chunks; source-labelled lexical ranking with reduced repeated tokenization |
-| Voice | On-device Android speech recognition when available and adjustable Android TTS |
+| Model catalogue | Public Hugging Face GGUF search, file listing, pause/resume downloads, ETag/Range continuation and GGUF/SHA-256 verification |
+| Retrieval | Bounded private chunk index; optional imported ONNX sentence embeddings; hybrid semantic + lexical retrieval |
+| OCR | Bounded local OCR fallback for scanned/image-only PDF pages through PdfRenderer and ML Kit Latin recognition |
+| Voice | Whisper.cpp local transcription and Sherpa-ONNX VITS neural TTS in Speech Studio; model weights are user-imported |
+| Structured tools | Grammar-constrained JSON function calls, registered tools, runtime validation and explicit user approval |
+| Chat editing | Branch from a message and edit/regenerate a user turn; branch attachment bytes must be reattached |
 | Assistants | Encrypted named profiles with bounded JSON import/export |
 | Memory | Opt-in user-authored notes in encrypted settings; edit/delete controls and a strict total prompt budget |
 | Diagnostics | Copyable device/model report plus a bounded local last-crash report; no automatic uploads or chat contents |
@@ -127,8 +134,10 @@ The generation engine rejects overlapping requests instead of starting two compl
 - PDF text extraction is limited to 40 MiB and 80 pages.
 - DOCX, XLSX and PPTX parsing uses bounded ZIP/XML entries, sheet/slide limits and output limits.
 - Legacy binary DOC/XLS/PPT is not parsed.
-- Scanned or image-only PDF OCR is not implemented.
-- Retrieval is currently lexical, not embedding-based semantic search or reranking.
+- Scanned-only PDFs use a bounded OCR fallback: up to 12 pages, a 1440-pixel maximum rendered edge and a 30-second recognizer wait per page. The bundled recognizer path is Latin-script; handwriting and poor scans are not guaranteed.
+- Semantic retrieval requires the user to import a compatible ONNX model and WordPiece vocab. Without that model, lexical retrieval remains available.
+- The index is a bounded JSON chunk index, not a standalone vector-database service. Local reranking and formal retrieval evaluation are not complete.
+- OCR is implemented for scanned PDF pages; do not assume every standalone image or scanned office format is OCR-indexed.
 - Retrieved passages are source-labelled and treated as untrusted content rather than instructions.
 
 </details>
@@ -152,16 +161,19 @@ The launcher icon is a native adaptive vector asset, and the display name is **O
 
 ## 🔒 Privacy
 
-The offline-first boundary from upstream is preserved.
+The app keeps inference and document processing local, while the public Hugging Face catalogue is an explicit network feature.
 
-- The app manifest does not declare INTERNET, ACCESS_NETWORK_STATE or ACCESS_WIFI_STATE.
+- The manifest declares INTERNET for user-initiated Hugging Face model search and downloads. No ACCESS_NETWORK_STATE or ACCESS_WIFI_STATE permission is declared.
+- Hugging Face requests contact the public Hub for model search/metadata and explicit GGUF downloads. This feature is not available without a network connection.
 - Imported files, retrieval data and generation history use app-private storage.
 - The Android file picker grants access to selected files rather than unrestricted device storage.
 - Microphone permission is requested only when the user taps the microphone control.
 - Speech input uses Android's on-device recognition service where available. If none is available, the app reports that limitation instead of silently selecting a cloud recognizer.
-- No remote model catalogue, network endpoint or telemetry uploader is added by this fork.
+- There is no remote inference endpoint or automatic telemetry/crash uploader.
+- Imported models, embeddings, OCR, RAG, Whisper transcription and neural TTS processing run locally once their required model files are present.
+- Public Hugging Face requests are limited to the user's explicit catalogue/download actions; gated/private repository authentication is not supported.
 
-The speech recognizer and TTS engine are Android system components; installed engines and language packs depend on the device.
+Whisper and VITS native runtime code is integrated, but model weights are imported separately. The regular chat microphone also uses Android's on-device recognition service where available.
 
 ## ⚙️ Hardware notes
 
@@ -175,13 +187,13 @@ Model size, quantization, context length, RAM, CPU features, GPU driver, thermal
 |---|---|---|
 | 01 · Foundation | Preserve upstream app, database, chat and runtime | Inherited |
 | 02 · File platform | Attachments, private storage, checksums and message metadata | Source-integrated; CI pending |
-| 03 · Documents | PDF/Open XML extraction, chunking and lexical retrieval | Source-integrated; parser limits apply |
-| 04 · Voice | On-device speech input and configurable Android TTS | Source-integrated; system service required |
+| 03 · Documents | PDF/Open XML extraction, scanned-PDF OCR, chunking and hybrid retrieval | Source-integrated; OCR/model limits apply |
+| 04 · Voice | Whisper.cpp transcription and Sherpa-ONNX VITS neural TTS | Source-integrated; weights imported separately |
 | 05 · Assistants | Encrypted named profiles bound to new chats | Source-integrated |
 | 06 · Multimodal | mtmd, .mmproj, images, audio and video keyframes | Experimental; validation pending |
 | 07 · Hardware | Model-fit estimates, context/thread suggestions, backend and thermal guidance | Source-integrated; physical-device validation pending |
-| 08 · Advanced RAG | Embeddings, hybrid search, reranking and evaluation | Planned |
-| 09 · AI tools | Explicit local calculator/date/time commands; structured model tool calling and workflows | Local commands source-integrated; model tool calling planned |
+| 08 · Advanced RAG | ONNX embeddings and hybrid lexical/semantic retrieval; reranking and evaluation | Source-integrated; model import and validation needed |
+| 09 · AI tools | Schema-constrained function calls, registered local tools and approval | Source-integrated; bounded JSON Schema subset only |
 | 10 · Release hardening | Tests, compatibility matrix, performance regressions and signed builds | Planned |
 
 The detailed backlog contains model management, runtime adapters, hardware, multimodal, retrieval, voice, assistants, customization, security and release engineering: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
@@ -281,7 +293,7 @@ This repository distinguishes different evidence levels:
 - **Device-tested:** the feature was exercised on a physical Android device with the stated model/runtime.
 - **Release-ready:** build, tests, privacy review and required device checks passed.
 
-**Latest result:** Android CI run [49210826900](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210826900) passed for commit [cf6db48f](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/cf6db48f82827f086fdb92a109d87e96b4d890fe), including unit tests and a debug APK build. The run artifact is retained temporarily by GitHub Actions; it is not a signed release. No physical-device validation or GPU/model performance benchmark is claimed. APKs published by upstream are not fork builds.
+**Latest code changes:** reliability fixes and a download-resume regression test are on [commit 13b5d206](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/13b5d206bf378381ef24fc2bafd97a7c3d66ccca). Check the [live CI workflow](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml) for the actual result on the latest commit. No physical-device validation or GPU/model performance benchmark is claimed. APKs published by upstream are not fork builds.
 
 See **[docs/FEATURE_IMPLEMENTATION_STATUS.md](docs/FEATURE_IMPLEMENTATION_STATUS.md)**.
 
@@ -292,7 +304,7 @@ Useful contributions include bug fixes, Android build fixes, tests, parser harde
 Before opening a pull request:
 
 1. Explain the user-facing benefit and affected module.
-2. Keep offline behaviour as the default; do not add network permissions without a separate review.
+2. Keep inference and document processing local; network access is limited to explicit public Hugging Face catalogue/download actions.
 3. Add or update tests where practical.
 4. State exactly what was built and tested, including device, Android version, model, quantization and backend for performance claims.
 5. Keep experimental features labelled until compatibility is demonstrated.

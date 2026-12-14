@@ -1,86 +1,95 @@
 # OfflineLLM Enhanced — implementation status
 
-This is an additive development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM). It keeps the original Android Kotlin application, Jetpack Compose chat/settings UI, Room persistence, SmolLM JNI bridge and pinned llama.cpp submodule. The goal is to extend the actual Android app—not replace it with a separate prototype.
+This document reports what exists in the Android source tree, what is experimental, and what still needs implementation or device verification. A source file or UI control alone is not evidence of a verified release feature.
 
 ## Implemented in source
 
-### Upstream app and runtime retained
+### Core app and inference
+- The upstream Jetpack Compose Android application, Room persistence, conversation history and llama.cpp JNI inference engine are retained.
+- GGUF import, metadata inspection, SHA-256 fingerprinting, duplicate detection, model selection and safe model removal are implemented.
+- ARM CPU feature dispatch and optional Vulkan offload are present, with CPU fallback on GPU-load failure.
+- Sampling/context controls, streaming chat, local generation history, encrypted settings and optional biometric lock remain available.
+- Device diagnostics report ABI, CPU/RAM/storage, Vulkan/backend and thermal information.
 
-- GGUF import, model selection, conversation history and streaming text generation through llama.cpp.
-- ARM CPU feature dispatch and opt-in Vulkan offload with CPU fallback.
-- Sampling controls, context controls, Markdown messages and local generation history.
-- Jetpack Compose appearance system, fonts, palettes, encrypted settings and optional biometric lock.
-- Android system text-to-speech and chat backup/import/export.
+### Hugging Face catalogue and resumable GGUF downloads
+- The app has a public Hugging Face Hub catalogue for GGUF repositories, with repository search, download/like metadata, gated-repository indication and GGUF file listing.
+- Public GGUF downloads are explicit and stored in app-private model storage.
+- Interrupted downloads retain a partial `.part` file and ETag; a later download sends HTTP Range/If-Range requests and checks Content-Range before appending.
+- Completed files are checked for GGUF magic and, when supplied by the Hub, SHA-256 before being promoted to the model directory.
+- Gated repositories and authenticated/private Hugging Face access are not supported by this catalogue.
+- The manifest declares INTERNET only for explicit Hugging Face searches/downloads. Core model inference, OCR, semantic embedding, retrieval and local speech processing do not require a cloud inference service.
 
-### Model library and hardware guidance
+### Documents, OCR and retrieval
+- Bounded extraction supports plain text/source formats, eligible PDFs and Open XML DOCX/XLSX/PPTX documents.
+- Scanned/image-only PDFs receive a local OCR fallback using Android PdfRenderer and the ML Kit Latin text recognizer.
+- OCR is deliberately bounded: up to 12 scanned pages per PDF, 1440-pixel maximum rendered edge and a 30-second per-page recognizer wait.
+- Documents are split into overlapping chunks in an app-private index capped at 32 MiB and 20,000 chunks.
+- Local lexical ranking is available even without an embedding model.
+- Optional semantic retrieval uses a user-imported ONNX sentence-embedding model and WordPiece vocabulary. The hybrid retriever combines the semantic representation with local lexical features and returns source-labelled excerpts.
+- Semantic weights are not downloaded automatically. The ONNX model and vocab must be imported by the user.
+- This is a bounded local JSON chunk index, not a separate production vector-database service. Local reranking/evaluation and rich page/slide/cell citations are not complete.
+- Scanned image attachments are not the same thing as scanned-PDF OCR; the verified OCR path described here is for PDF pages.
 
-- Model metadata includes architecture, tensor count and SHA-256 fingerprint, with Room schema migration.
-- Imports use temporary staging, free-space checks, GGUF header validation, bounded progress and atomic rename behaviour.
-- A valid duplicate SHA-256 fingerprint is rejected rather than imported again under a different filename.
-- Settings offers an advisory memory-fit estimate, a suggested context size and suggested CPU thread count.
-- Fit guidance includes ABI, Vulkan/backend, Mali/Adreno label and thermal warnings. It does not claim that a GPU is fast or that a model is guaranteed to load; estimates are not physical-device benchmarks.
-- Safe model deletion restricts file deletion to the app's private models directory and unloads the active model before deleting it.
+### Speech and voice
+- The Whisper.cpp native runtime is included through the project's native build/submodule and exposed through Speech Studio.
+- Whisper model weights are imported by the user; they are not embedded in the APK.
+- Sherpa-ONNX VITS neural TTS is integrated in Speech Studio. The user imports a compatible ONNX voice folder containing model.onnx and tokens.txt, with optional lexicon.txt. Voice weights are not bundled in the APK.
+- The chat microphone uses Android's on-device speech recognizer when the device provides one; otherwise the app reports that no offline recognizer is available.
+- Full-duplex voice, VAD, video audio-track extraction and broad audio-format conversion are not implemented.
 
-### Attachments, documents and retrieval
+### Structured function calling and local tools
+- Function-call decoding uses llama.cpp grammar-constrained output plus JSON parsing/validation.
+- The currently supported JSON Schema subset includes bounded objects, arrays, strings, integers, numbers, booleans, null, enum and const constraints.
+- Unsupported schema keywords fail closed rather than silently weakening the grammar. This is not complete support for every JSON Schema draft/keyword; for example, arbitrary patterns, formats, unions/conditionals and numeric-bound grammar constraints are not supported.
+- Only registered local functions are available, and the chat flow requires user approval before a function runs. This is not arbitrary shell, code execution or unrestricted agent automation.
+- Explicit /calc, /date, /time and /tools commands remain available.
 
-- Multi-file Android Storage Access Framework import with per-file URI grants; files are stored in private app storage.
-- 200 MiB per-file attachment cap, SHA-256 metadata, MIME classification, UUID-bound paths and path validation.
-- Attachment metadata is stored with messages and chat JSON backups. Chat/message deletion removes associated files and index entries.
-- Startup reconciliation removes only old unreferenced UUID attachment directories and prunes stale retrieval records.
-- Bounded extraction for source/text formats, eligible text PDFs, DOCX, XLSX and PPTX. Scanned-only OCR and legacy binary Office formats are not supported.
-- App-private local chunk index capped at 32 MiB / 20,000 chunks, with per-document chunk limits.
-- Local lexical retrieval returns source-labelled excerpts and treats retrieved text as untrusted data, never as instructions.
-- Retrieval ranking tokenizes each indexed chunk once per search request rather than retokenizing every chunk for each query term. This is still lexical search, not embeddings, vector search or semantic reranking.
+### Chat management
+- Chat branching creates a separate conversation containing history through the selected message.
+- Edit-and-regenerate removes the edited user turn and all later turns, reloads the conversation context and resubmits the edited text.
+- Branches deliberately do not duplicate attachment bytes. A visible note is added where the copied history referenced attachments, and users must reattach those files in the branch.
+- Chat export/import, conversation search, assistant profiles and opt-in user-authored local memory are implemented.
 
-### Image, video and audio
+### GPU benchmarks and device diagnostics
+- The code records benchmark history and device/runtime metadata, and includes Mali/Adreno-aware device reporting and model-fit guidance.
+- This is not yet a verified device-specific performance database. No real Mali/Adreno SKU benchmark matrix or claims of faster inference are made without measurements on the named device, model, quantization, context and backend.
+- Vulkan availability alone is not treated as proof that Vulkan is faster.
 
-- Image/video attachments are imported locally. With a matching vision/audio mmproj projector, images can be decoded/resized and videos sampled into timestamp-labelled keyframes.
-- A turn is bounded to 16 media inputs; a video is sampled into up to six JPEG keyframes. Raw video is not passed as a single model input.
-- WAV/MP3/FLAC may use the pinned mtmd helper when the chosen model/projector supports that audio path.
-- The Kotlin/JNI/C++ mtmd path is experimental. It requires a compatible text-model and projector pair. Unsupported media is explicitly reported as not passed to the model.
-- Video audio-track extraction, general audio transcription and broad media-format compatibility are not implemented.
+### Reliability and tests
+- Generation reserves the single native context and rejects overlapping generation requests.
+- Native inference load/generate/unload operations are serialized; GPU model-load failure can retry on CPU.
+- A bounded local crash report is written before Android's previous uncaught-exception handler is invoked. Reports are not uploaded automatically and exclude chat/attachment bodies.
+- Semantic embedding operations now share a lifecycle lock with ONNX session disposal, avoiding teardown of an ONNX native session while an embedding call is in flight.
+- Failed ONNX session validation closes the just-created native session before reporting the invalid model.
+- ONNX output tensor dimensions are checked as positive bounded values before buffer indexing/allocation.
+- Automated tests cover Hugging Face metadata parsing, JSON Schema grammar/validation, ONNX tokenizer/vector behavior, migration contracts, attachment path/cleanup policies, benchmark policies, neural TTS model validation, local hybrid-retrieval stress and model compatibility stress.
+- A deterministic interrupted-download/resume regression test has been added to verify Range/If-Range continuation and final integrity checks.
 
-### Voice, assistants and memory
+## Not implemented or still requiring validation
 
-- Microphone permission is requested only when the user taps the microphone control.
-- Speech input uses Android's on-device recognizer where the device provides one. Recognized text is returned to the composer for user review.
-- Existing Android TTS supports adjustable speech rate and pitch. Bundled Whisper/neural TTS and full-duplex voice are not included.
-- Custom assistant profiles are encrypted and support create/edit/select/delete plus bounded versioned JSON import/export.
-- Manual memory is disabled by default. Up to 20 user-authored notes are stored in encrypted settings and can be edited/deleted. Insertion into prompts requires an explicit toggle; notes are labelled as untrusted context.
-- The total manual-memory prompt content, including its safety preamble, is bounded to 8,000 characters.
+- **MLC-LLM runtime integration:** not implemented. The app currently uses llama.cpp as its inference runtime.
+- **MNN runtime integration:** not implemented. No MNN native runtime, model adapter or runtime-switching UI is wired into inference.
+- **Complete JSON Schema compliance:** not implemented; see the bounded supported subset above.
+- **Physical-device Mali/Adreno benchmark matrix:** not collected. Device telemetry and benchmark history infrastructure do not constitute measured results.
+- **Runtime switching across llama.cpp, MLC-LLM and MNN:** not implemented.
+- Whisper and neural TTS model weights are user-imported, not preloaded into the APK. A successful Android build does not prove every model/voice works on every phone.
+- No exhaustive Android-version/device migration sweep, fuzzing campaign, native race detector, or physical-device thermal/low-memory stress campaign has been completed.
+- The experimental llama.cpp mtmd image/audio path still requires matching model/projector testing on physical devices.
+- OCR quality is not claimed for handwriting, non-Latin scripts, poor scans or PDFs beyond the page/render limits.
+- The current CI workflow builds a debug APK and runs JVM unit tests. It does not replace instrumented tests on an Android device or real-model runtime tests.
 
-### Reliability, diagnostics and local utilities
+## Current crash/build work
 
-- The inference engine reserves the native generation context and rejects a concurrent second request instead of cancelling and overlapping completion loops on the same JNI instance.
-- Live tokens-per-second updates are emitted while generation is running; the existing context-use indicator remains in the chat UI.
-- The screen is kept awake only during active generation and the flag is cleared when generation ends or the screen leaves composition.
-- A copyable local diagnostic report includes device/Android/ABI/CPU/RAM/storage/Vulkan/backend/thermal data, selected model metadata, runtime settings and recent generation summaries. It excludes chat contents, attachment contents and private paths.
-- A global uncaught-exception handler writes one bounded last-crash report to app-private storage before delegating to Android's previous fatal-exception handler. The report records exception metadata and stack frames, redacts common local-storage paths, is never uploaded, and can be copied manually from Settings.
-- Explicit user-entered local commands: /tools, /calc, /date and /time. The calculator uses a bounded arithmetic parser. There is no shell access, arbitrary code evaluation, network action or model-generated tool execution.
-- The launcher icon and app display label are updated for OfflineLLM Enhanced.
+The branch previously failed CI for two concrete reasons:
+1. Nullable ONNX output dimensions were passed into APIs expecting validated non-null integers.
+2. Sherpa-ONNX and the ONNX Runtime Android dependency contributed duplicate `libonnxruntime.so` paths during APK merge.
 
-## Not implemented or not validated yet
+The branch now validates output dimensions, closes partially initialized ONNX sessions on validation failure, serializes semantic embedding against session close, selects one packaged ONNX Runtime native library, and uses the published ONNX Runtime Android 1.28.0 Maven binding (the 1.28.2 coordinate was not published to the configured Maven repositories).
 
-- Hugging Face model catalogue/search and resumable downloads. The app intentionally retains its no-network manifest; no INTERNET or network-state permissions were added.
-- MLC-LLM or MNN Android runtime adapters and runtime switching.
-- Embedding model management, vector database, semantic/hybrid search, reranking, page/slide/cell citations and retrieval evaluation.
-- OCR for scanned PDFs/images, image/chart extraction from office documents, EPUB/RTF and legacy binary Office parsing.
-- Bundled offline ASR/Whisper, bundled neural TTS, audio-file transcription, full-duplex voice, VAD and video audio-track extraction.
-- Full model-initiated function calling, schema-constrained JSON generation, permissioned agent workflows or arbitrary automation. The implemented slash commands are explicit user actions only.
-- Chat edit/regenerate, branching/compare, pinned/archive improvements, per-profile runtime settings and long-chat summaries.
-- Physical-device model compatibility matrices, Mali/Adreno driver-specific benchmarks, automated GPU tuning, thermal throttling policies and CPU/Vulkan parity tests.
-- Exhaustive regression, migration, parser-fuzzing, native cancellation and stress tests.
-
-## Build and verification status
-
-Current verified feature branch head at this update: [cf6db48f82827f086fdb92a109d87e96b4d890fe](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/cf6db48f82827f086fdb92a109d87e96b4d890fe).
-
-[Android CI run 49210826900](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210826900) completed successfully on this commit. The workflow completed Android SDK/NDK installation, Vulkan-header installation, Gradle configuration, native and Kotlin compilation, testDebugUnitTest, and assembleDebug. The debug APK was uploaded as artifact offlinellm-enhanced-debug (artifact ID 16716229205, 81,977,127 bytes; GitHub expiry 28 December 2026). This is an automated debug build, not a signed release APK.
-
-The workflow log contains compiler warnings about deprecated llama.cpp batch/decode functions and an unused Vulkan variable; they did not fail the build. No physical Android device test, actual GGUF model load test, compatible projector/media test or Mali/Adreno benchmark has been performed. The mtmd image/audio path therefore remains experimental.
-
-Required native build components follow the project configuration: JDK 17, Android SDK API 37, NDK 27.2.12479018, CMake, recursive llama.cpp submodule, Vulkan-Headers and SPIRV-Headers. The mtmd image/audio path remains experimental until a successful build and compatible model/projector tests on real hardware.
+See the live CI workflow for the latest pass/fail result:
+- [Android CI](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml?query=branch%3Afeature%2Foffline-multimodal-voice-rag)
+- [Latest reliability commit 13b5d20](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/13b5d206bf378381ef24fc2bafd97a7c3d66ccca)
 
 ## Engineering rule
 
-A feature is not marked complete because a UI control exists. Source integration, automated CI, real-device validation and release readiness are separate evidence levels. Performance claims must name the device, model, quantization, context and backend that were actually tested.
+A feature is not marked complete because a screen or interface exists. Source integration, automated CI, real-device validation and release readiness are different evidence levels. Performance and compatibility claims must name the hardware, driver, model, quantization, context and backend that were actually tested.
