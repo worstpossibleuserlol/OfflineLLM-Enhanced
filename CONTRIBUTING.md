@@ -27,9 +27,13 @@ See the root README for full setup instructions.
 
 Run:
 
-    ./gradlew --no-daemon testDebugUnitTest assembleDebug
+    ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
 
 When a change affects native code, confirm the build actually compiles native targets. When it affects database models, include migration coverage. When it affects document parsing, add malformed and oversized input cases. When it affects inference, test a supported CPU path and the relevant optional backend where possible.
+
+## Signed releases
+
+The manual Release workflow requires these repository Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. They must refer to the same persistent upload keystore for all future updates. Never commit the keystore or its passwords. The workflow stops before building if a secret is missing, verifies the resulting APK signature, and attaches the SHA-256 file and build manifest to a draft release.
 
 ## Device reports
 
