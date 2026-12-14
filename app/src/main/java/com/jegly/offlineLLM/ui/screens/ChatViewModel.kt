@@ -273,8 +273,24 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             for (uri in uris) {
                 try {
-                    val attachment = attachmentStore.import(uri)
-                    if (attachment.isTextIndexed) knowledgeBase.index(attachment)
+                    val imported = attachmentStore.import(uri)
+                    val attachment = if (imported.isTextIndexed) {
+                        try {
+                            knowledgeBase.index(imported)
+                            imported
+                        } catch (indexError: Exception) {
+                            android.util.Log.w(
+                                "ChatViewModel",
+                                "Local attachment text indexing failed for ${imported.displayName}: ${indexError.message}"
+                            )
+                            imported.copy(
+                                isTextIndexed = false,
+                                details = imported.details + " Local text indexing failed; the original attachment is still available."
+                            )
+                        }
+                    } else {
+                        imported
+                    }
                     _uiState.update { state -> state.copy(pendingAttachments = state.pendingAttachments + attachment) }
                 } catch (e: Exception) {
                     _uiState.update { it.copy(errorMessage = "Could not add attachment: ${e.message ?: "unknown error"}") }
