@@ -193,6 +193,29 @@ class ModelManager(
         }
     }
 
+    /** Register a completed Hub download staged inside the app-private models directory. */
+    suspend fun registerDownloadedModel(file: File): Result<ModelInfo> = withContext(Dispatchers.IO) {
+        try {
+            val root = modelsDir.canonicalFile
+            val candidate = file.canonicalFile
+            require(candidate.parentFile == root && candidate.extension.equals("gguf", ignoreCase = true)) {
+                "Downloaded model must be a GGUF inside the app-private models directory."
+            }
+            require(candidate.isFile && candidate.length() >= 4L) { "Downloaded model is empty." }
+            require(validateGGUF(candidate)) { "Downloaded file failed GGUF header validation." }
+            val fingerprint = calculateSha256(candidate)
+            val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
+                ModelImportPolicy.hasSameFingerprint(existing.sha256, fingerprint)
+            }
+            require(duplicate == null) {
+                "This exact model is already imported as " + duplicate?.name + "."
+            }
+            Result.success(registerModelIfNeeded(candidate, isBundled = false, sha256Override = fingerprint))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun loadModel(
         modelId: Long,
         systemPrompt: String = "",

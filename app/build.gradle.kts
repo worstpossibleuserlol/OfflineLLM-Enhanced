@@ -77,7 +77,7 @@ dependencies {
     // Native inference module
     implementation(project(":smollm"))
 
-    // Local PDF text extraction. No network OCR service is used.
+    // Local PDF text extraction. Bundled on-device OCR is added separately.
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     // Compose BOM

@@ -8,6 +8,7 @@ import com.jegly.offlineLLM.ui.screens.AboutScreen
 import com.jegly.offlineLLM.ui.screens.ChatScreen
 import com.jegly.offlineLLM.ui.screens.HelpScreen
 import com.jegly.offlineLLM.ui.screens.OnboardingScreen
+import com.jegly.offlineLLM.ui.screens.ModelCatalogScreen
 import com.jegly.offlineLLM.ui.screens.SettingsScreen
 
 @Composable
@@ -42,6 +43,7 @@ fun NavGraph(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToAbout = { navController.navigate(Routes.About.route) },
                 onNavigateToHelp = { navController.navigate(Routes.Help.route) },
+                onNavigateToModelCatalog = { navController.navigate(Routes.ModelCatalog.route) },
             )
         }
 
@@ -51,6 +53,10 @@ fun NavGraph(
 
         composable(Routes.Help.route) {
             HelpScreen(onNavigateBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.ModelCatalog.route) {
+            ModelCatalogScreen(onNavigateBack = { navController.popBackStack() })
         }
     }
 }

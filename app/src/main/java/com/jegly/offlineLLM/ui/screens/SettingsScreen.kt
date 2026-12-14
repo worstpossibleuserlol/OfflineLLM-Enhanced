@@ -106,6 +106,7 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToAbout: () -> Unit = {},
     onNavigateToHelp: () -> Unit = {},
+    onNavigateToModelCatalog: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -378,6 +379,11 @@ fun SettingsScreen(
                         Text("No model selected", style = MaterialTheme.typography.titleSmall)
                     }
                 }
+            }
+            Button(onClick = onNavigateToModelCatalog, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Download, contentDescription = null)
+                Spacer(Modifier.size(8.dp))
+                Text("Browse Hugging Face GGUF models")
             }
             uiState.models.forEach { model ->
                 Card(
