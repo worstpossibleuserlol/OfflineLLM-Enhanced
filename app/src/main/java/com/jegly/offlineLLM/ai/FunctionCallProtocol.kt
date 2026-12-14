@@ -12,7 +12,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import kotlin.math.abs
 
 data class FunctionToolSpec(
     val name: String,
@@ -292,7 +291,7 @@ object FunctionCallProtocol {
             require(maximum == null || maximum.isFinite())
             require(exclusiveMinimum == null || exclusiveMinimum.isFinite())
             require(exclusiveMaximum == null || exclusiveMaximum.isFinite())
-            require(multipleOf.isFinite() && multipleOf > 0.0 && multipleOf % 1.0 == 0.0)
+            require(multipleOf.isFinite() && multipleOf in 1.0..1_000_000.0 && multipleOf % 1.0 == 0.0)
             require(minimum != null || exclusiveMinimum != null)
             require(maximum != null || exclusiveMaximum != null)
 
