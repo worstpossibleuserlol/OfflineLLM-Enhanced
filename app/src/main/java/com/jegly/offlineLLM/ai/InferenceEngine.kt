@@ -2,13 +2,15 @@ package com.jegly.offlineLLM.ai
 
 import com.jegly.offlineLLM.smollm.SmolLM
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.io.File
 import java.util.concurrent.locks.ReentrantLock
@@ -19,6 +21,8 @@ class InferenceEngine {
 
     private val instance = SmolLM()
     private val stateLock = ReentrantLock()
+    // All operations that touch the single SmolLM JNI instance are serialized.
+    private val nativeMutex = Mutex()
 
     @Volatile
     private var generationJob: Job? = null
@@ -68,31 +72,33 @@ class InferenceEngine {
 
             loadJob = CoroutineScope(Dispatchers.Default).launch {
                 try {
-                    try {
-                        instance.load(modelPath, params)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // GPU offload can fail on flaky Vulkan drivers or when VRAM
-                        // allocation is refused — retry once fully on CPU before
-                        // giving up, so the app stays usable with GPU toggled on.
-                        if (params.nGpuLayers > 0) {
-                            android.util.Log.w(
-                                "InferenceEngine",
-                                "GPU-accelerated load failed (${e.message}); retrying on CPU"
-                            )
-                            instance.load(modelPath, params.copy(nGpuLayers = 0))
-                        } else {
+                    nativeMutex.withLock {
+                        try {
+                            instance.load(modelPath, params)
+                        } catch (e: CancellationException) {
                             throw e
+                        } catch (e: Exception) {
+                            // GPU offload can fail on flaky Vulkan drivers or when VRAM
+                            // allocation is refused — retry once fully on CPU before
+                            // giving up, so the app stays usable with GPU toggled on.
+                            if (params.nGpuLayers > 0) {
+                                android.util.Log.w(
+                                    "InferenceEngine",
+                                    "GPU-accelerated load failed (${e.message}); retrying on CPU"
+                                )
+                                instance.load(modelPath, params.copy(nGpuLayers = 0))
+                            } else {
+                                throw e
+                            }
                         }
-                    }
 
-                    if (systemPrompt.isNotBlank()) {
-                        instance.addSystemPrompt(systemPrompt)
-                    }
+                        if (systemPrompt.isNotBlank()) {
+                            instance.addSystemPrompt(systemPrompt)
+                        }
 
-                    for ((role, content) in conversationHistory) {
-                        instance.addChatMessage(role, content)
+                        for ((role, content) in conversationHistory) {
+                            instance.addChatMessage(role, content)
+                        }
                     }
 
                     withContext(Dispatchers.Main) {
@@ -102,6 +108,7 @@ class InferenceEngine {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    isModelLoaded.set(false)
                     withContext(Dispatchers.Main) {
                         onError(e)
                     }
@@ -111,24 +118,30 @@ class InferenceEngine {
     }
 
     suspend fun unloadModel() {
-        val jobToJoin: Job?
+        val loadToJoin: Job?
+        val generationToJoin: Job?
         stateLock.withLock {
-            loadJob?.cancel()
-            jobToJoin = generationJob
+            loadToJoin = loadJob
+            generationToJoin = generationJob
+            loadToJoin?.cancel()
+            generationToJoin?.cancel()
             isModelLoaded.set(false)
             isGenerating = false
         }
-        // Signal the native side to stop first — this makes the blocking
-        // completionLoop() JNI call return promptly instead of waiting for
-        // the next token, so the coroutine cancellation can take effect.
+
+        // Ask the native loop to stop, then wait for both jobs to leave JNI.
+        // Do not free the native context after a timeout: a still-running JNI
+        // call may be using it. NonCancellable ensures caller cancellation cannot
+        // interrupt native cleanup halfway through.
         try { instance.stop() } catch (_: Exception) {}
-        jobToJoin?.cancel()
-        // Now wait for the generation coroutine to fully exit before freeing
-        // native memory. 5 s timeout as a safeguard against a stuck JNI call.
-        withTimeoutOrNull(5_000) {
-            try { jobToJoin?.join() } catch (_: Exception) {}
+        withContext(NonCancellable) {
+            try { loadToJoin?.join() } catch (_: Exception) {}
+            try { generationToJoin?.join() } catch (_: Exception) {}
+            nativeMutex.withLock {
+                try { instance.close() } catch (_: Exception) {}
+            }
+            generationReserved.set(false)
         }
-        try { instance.close() } catch (_: Exception) {}
     }
 
     fun generateResponse(
@@ -164,33 +177,41 @@ class InferenceEngine {
                     var stopRequested = false
                     var tokensSinceLastEmit = 0
 
-                    val duration = measureTime {
-                        instance.getResponseAsFlow(query, mediaInputs).collect { piece ->
-                            if (stopRequested) return@collect
+                    val (duration, finalSpeed, contextLengthUsed) = nativeMutex.withLock {
+                        val duration = measureTime {
+                            instance.getResponseAsFlow(query, mediaInputs).collect { piece ->
+                                if (stopRequested) return@collect
 
-                            fullResponse.append(piece)
+                                fullResponse.append(piece)
 
-                            // Only scan the tail for stop sequences — avoids full-string scan every token
-                            val tail = if (fullResponse.length > 200) fullResponse.substring(fullResponse.length - 200) else fullResponse.toString()
-                            if (containsStopSequence(tail)) {
-                                stopRequested = true
-                                return@collect
-                            }
+                                // Only scan the tail for stop sequences — avoids full-string scan every token
+                                val tail = if (fullResponse.length > 200) fullResponse.substring(fullResponse.length - 200) else fullResponse.toString()
+                                if (containsStopSequence(tail)) {
+                                    stopRequested = true
+                                    return@collect
+                                }
 
-                            // Batch UI updates every 3 tokens to reduce Main thread dispatches
-                            // and Compose recompositions without visible latency
-                            tokensSinceLastEmit++
-                            if (tokensSinceLastEmit >= 3) {
-                                tokensSinceLastEmit = 0
-                                val displayResponse = cleanModelOutput(fullResponse.toString(), isFinal = false)
-                                withContext(Dispatchers.Main) {
-                                    if (displayResponse.isNotBlank() || fullResponse.isEmpty()) {
-                                        onToken(displayResponse)
+                                // Batch UI updates every 3 tokens to reduce Main thread dispatches
+                                // and Compose recompositions without visible latency
+                                tokensSinceLastEmit++
+                                if (tokensSinceLastEmit >= 3) {
+                                    tokensSinceLastEmit = 0
+                                    val displayResponse = cleanModelOutput(fullResponse.toString(), isFinal = false)
+                                    val speed = instance.getResponseGenerationSpeed()
+                                    withContext(Dispatchers.Main) {
+                                        if (displayResponse.isNotBlank() || fullResponse.isEmpty()) {
+                                            onToken(displayResponse)
+                                        }
+                                        onPerformanceUpdate(speed)
                                     }
-                                    onPerformanceUpdate(instance.getResponseGenerationSpeed())
                                 }
                             }
                         }
+                        Triple(
+                            duration,
+                            instance.getResponseGenerationSpeed(),
+                            instance.getContextLengthUsed()
+                        )
                     }
 
                     // Final cleanup
@@ -206,9 +227,9 @@ class InferenceEngine {
                         onComplete(
                             GenerationResult(
                                 response = finalResponse,
-                                tokensPerSecond = instance.getResponseGenerationSpeed(),
+                                tokensPerSecond = finalSpeed,
                                 durationSeconds = duration.inWholeSeconds.toInt(),
-                                contextLengthUsed = instance.getContextLengthUsed(),
+                                contextLengthUsed = contextLengthUsed,
                             )
                         )
                     }
