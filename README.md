@@ -22,7 +22,7 @@
 
 > **This is a development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM).** It preserves the upstream Kotlin application, Jetpack Compose interface, Room persistence and llama.cpp runtime. The work here extends that app; it is not a replacement UI or an unrelated codebase.
 >
-> **Verification status (14 December 2026):** recent CI runs have completed Android SDK/NDK, Vulkan-header and Gradle setup successfully. The latest completed test run reached Kotlin/native compilation and debug APK packaging, then failed one unit test because the manual-memory prompt header was not included in its 8,000-character budget. That limit is fixed in commit [ca433658](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/ca433658fd8d56089008cfe47379e3c8452deef4); CI for that fix is still running. There is no passing CI result for the current branch head yet, and no physical-device or Mali/Adreno benchmark is claimed. The mtmd media path remains experimental.
+> **Verification status (14 December 2026):** recent CI runs have completed Android SDK/NDK, Vulkan-header and Gradle setup successfully. The latest completed test run reached Kotlin/native compilation and debug APK packaging, then failed one unit test because the manual-memory prompt header was not included in its 8,000-character budget. That limit is fixed in commit [ca433658](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/ca433658fd8d56089008cfe47379e3c8452deef4). A missing live-generation callback parameter caught in a later compile was fixed in [09961a64](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/09961a645f6ef195ed709fa319e6d5b43ef0540c). The current branch also has a local last-crash report. CI for the latest commit is running; there is still no passing CI result for the current branch head. There is no passing CI result for the current branch head yet, and no physical-device or Mali/Adreno benchmark is claimed. The mtmd media path remains experimental.
 
 ## ✦ Project overview
 
@@ -95,7 +95,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Voice | On-device Android speech recognition when available and adjustable Android TTS |
 | Assistants | Encrypted named profiles with bounded JSON import/export |
 | Memory | Opt-in user-authored notes in encrypted settings; edit/delete controls and a strict total prompt budget |
-| Diagnostics | Copyable local support report with device, model, runtime and benchmark details; no chat text or private paths |
+| Diagnostics | Copyable device/model report plus a bounded local last-crash report; no automatic uploads or chat contents |
 | Live generation | Streaming response, live tokens/s metric, context-usage display and keep-screen-on only while generating |
 | Local tools | Explicit slash commands for tools, calculator, date and time; no shell or model-generated code execution |
 | Multimodal | Experimental mmproj/mtmd image and supported audio path; videos sampled into JPEG keyframes |

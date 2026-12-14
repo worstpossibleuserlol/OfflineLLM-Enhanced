@@ -55,6 +55,7 @@ This is an additive development fork of [jegly/OfflineLLM](https://github.com/je
 - Live tokens-per-second updates are emitted while generation is running; the existing context-use indicator remains in the chat UI.
 - The screen is kept awake only during active generation and the flag is cleared when generation ends or the screen leaves composition.
 - A copyable local diagnostic report includes device/Android/ABI/CPU/RAM/storage/Vulkan/backend/thermal data, selected model metadata, runtime settings and recent generation summaries. It excludes chat contents, attachment contents and private paths.
+- A global uncaught-exception handler writes one bounded last-crash report to app-private storage before delegating to Android's previous fatal-exception handler. The report records exception metadata and stack frames, redacts common local-storage paths, is never uploaded, and can be copied manually from Settings.
 - Explicit user-entered local commands: /tools, /calc, /date and /time. The calculator uses a bounded arithmetic parser. There is no shell access, arbitrary code evaluation, network action or model-generated tool execution.
 - The launcher icon and app display label are updated for OfflineLLM Enhanced.
 
@@ -72,11 +73,11 @@ This is an additive development fork of [jegly/OfflineLLM](https://github.com/je
 
 ## Build and verification status
 
-Current feature branch head at this update: ca433658fd8d56089008cfe47379e3c8452deef4.
+Current feature branch head at this update: e686dd83f9dafca594711233f64abb3e93598889.
 
 The Android SDK/NDK, Vulkan-header installation and Gradle setup stages have completed successfully in recent CI attempts. The latest completed test run for commit c34f5eec got through app/Kotlin compilation, native build and the debug APK packaging task, then failed one unit test: LocalMemoryPolicyTest.formattedMemoryIsBoundedAndExplicitlyUntrusted. The test found that the safety preamble was not deducted from the 8,000-character memory context budget.
 
-That specific bug is fixed in ca433658 by subtracting the already-appended preamble length before appending notes. CI run 49209688924 is checking that fix. A passing CI result for the current head is not yet confirmed. No physical Android device test or Mali/Adreno benchmark has been performed.
+That bug is fixed in ca433658 by subtracting the already-appended preamble length before appending notes. Another compile failure revealed that the live-generation speed callback was called without being declared in the inference method signature; this was fixed in 09961a64. A separate test-import issue in an earlier intermediate commit was also corrected before the current head. CI run [49210305203](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210305203) is checking the crash-report and current integration changes. A passing CI result for the current head is not yet confirmed. No physical Android device test or Mali/Adreno benchmark has been performed.
 
 Required native build components follow the project configuration: JDK 17, Android SDK API 37, NDK 27.2.12479018, CMake, recursive llama.cpp submodule, Vulkan-Headers and SPIRV-Headers. The mtmd image/audio path remains experimental until a successful build and compatible model/projector tests on real hardware.
 

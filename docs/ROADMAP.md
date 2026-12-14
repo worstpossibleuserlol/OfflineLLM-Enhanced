@@ -21,6 +21,7 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [ ] Model load/unload lifecycle tests.
 - [x] Reject overlapping generation requests before they share the native completion context.
 - [ ] Cancellation and repeated-load stress tests.
+- [x] Record a bounded, local-only last-crash report before delegating to Android's default fatal handler.
 - [ ] Startup and native-load crash diagnostics.
 - [ ] Dependency and licence inventory automation.
 
@@ -199,6 +200,7 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [x] New content stored in app-private directories.
 - [x] Local generation diagnostics.
 - [x] Copyable diagnostics report excluding chat and attachment content.
+- [x] Copy the last fatal-crash report manually from Settings.
 - [x] Live generation throughput feedback and keep-screen-on only while generating.
 - [x] Implementation status documentation.
 - [ ] Room migration tests.
