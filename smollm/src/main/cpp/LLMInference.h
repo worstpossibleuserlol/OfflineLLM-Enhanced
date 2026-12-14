@@ -4,6 +4,7 @@
 #include "llama.h"
 #include "ggml.h"
 #include "mtmd.h"
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,9 @@ public:
                                   const std::vector<std::string> &mediaPaths,
                                   const std::vector<std::string> &mediaLabels);
     std::string completionLoop();
+    // Thread-safe cancellation signal. It never touches response/history buffers.
+    void requestStop() noexcept;
+    // Called by the generation thread after the native loop has stopped.
     void stopCompletion();
     std::string benchModel(int pp, int tg, int pl, int nr);
     ~LLMInference();
@@ -57,6 +61,7 @@ private:
     int64_t _responseGenerationTime = 0;
     int _responseNumTokens = 0;
     int _nCtxUsed = 0;
+    std::atomic_bool _stopRequested{false};
 
     llama_batch g_batch;
 
