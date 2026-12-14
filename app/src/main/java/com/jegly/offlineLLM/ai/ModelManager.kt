@@ -83,7 +83,9 @@ class ModelManager(
             // replaced only after the new staged copy passes validation.
             if (modelFile.isFile && validateGGUF(modelFile)) {
                 val fingerprint = calculateSha256(modelFile)
-                registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
+                modelRegistryMutex.withLock {
+                    registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
+                }
                 _copyProgress.value = 1f
                 return@withContext Result.success(modelFile)
             }
@@ -127,14 +129,16 @@ class ModelManager(
             val fingerprint = digest.digest().joinToString("") { byte ->
                 "%02x".format(byte.toInt() and 0xff)
             }
-            ModelImportPolicy.atomicReplaceStagedFile(staging, modelFile)
-            stagedFile = null
+            modelRegistryMutex.withLock {
+                ModelImportPolicy.atomicReplaceStagedFile(staging, modelFile)
+                stagedFile = null
 
-            try {
-                registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
-            } catch (e: Exception) {
-                modelFile.delete()
-                throw e
+                try {
+                    registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
+                } catch (e: Exception) {
+                    modelFile.delete()
+                    throw e
+                }
             }
             _copyProgress.value = 1f
             Result.success(modelFile)
