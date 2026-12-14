@@ -377,18 +377,21 @@ object DocumentTextExtractor {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
         ) ?: return null
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            val result = Tasks.await(
-                recognizer.process(InputImage.fromBitmap(bitmap, 0)),
-                OCR_TIMEOUT_SECONDS,
-                TimeUnit.SECONDS
-            )
-            return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
-                .takeIf { it.isNotBlank() }
-                ?.let { "Image OCR (Latin-script on-device recognizer):\n$it" }
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            try {
+                val result = Tasks.await(
+                    recognizer.process(InputImage.fromBitmap(bitmap, 0)),
+                    OCR_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS
+                )
+                return result.text.take(ImageOcrPolicy.MAX_TEXT_CHARS)
+                    .takeIf { it.isNotBlank() }
+                    ?.let { "Image OCR (Latin-script on-device recognizer):\n$it" }
+            } finally {
+                recognizer.close()
+            }
         } finally {
-            recognizer.close()
             bitmap.recycle()
         }
     }
