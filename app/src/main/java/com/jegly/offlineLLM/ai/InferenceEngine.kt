@@ -239,7 +239,9 @@ class InferenceEngine {
                     }
                 } catch (e: CancellationException) {
                     isGenerating = false
-                    withContext(Dispatchers.Main) { onCancelled() }
+                    // The generation job is already cancelled. Use a non-cancellable
+                    // Main dispatch so the UI always receives the cancellation state.
+                    withContext(NonCancellable + Dispatchers.Main) { onCancelled() }
                 } catch (e: Exception) {
                     isGenerating = false
                     withContext(Dispatchers.Main) { onError(e) }
