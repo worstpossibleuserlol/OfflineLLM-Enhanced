@@ -90,7 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ndk="$(grep -oP 'ndkVersionPinned = "\\K[^"]+' smollm/build.gradle.kts)"
+          ndk="$(sed -n 's/.*ndkVersionPinned = "\([^"]*\)".*/\1/p' smollm/build.gradle.kts | head -n1)"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [[ ! -x "$sdkmanager" ]]; then
             sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
