@@ -269,9 +269,14 @@ class SettingsViewModel @Inject constructor(
                     .filter { it.isNotBlank() }
                     .joinToString(" ")
                 val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
+                val vulkanVersion = com.jegly.offlineLLM.utils.VulkanDetector
+                    .check(application.applicationContext).version ?: "not detected"
                 val report = buildString {
                     append("Device: ").append(device).append('\n')
                     append("SoC: ").append(soc).append('\n')
+                    append("Android: ").append(Build.VERSION.RELEASE)
+                        .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+                    append("Vulkan feature version: ").append(vulkanVersion).append('\n')
                     append("Model: ").append(_uiState.value.activeModel?.name ?: "Unknown").append('\n')
                     append("GPU: ").append(_uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" }).append('\n')
                     append("Backend: ").append(_uiState.value.backendInfo.ifBlank { "Unavailable" }).append('\n')
@@ -284,6 +289,9 @@ class SettingsViewModel @Inject constructor(
                     manufacturer = Build.MANUFACTURER,
                     deviceModel = Build.MODEL,
                     soc = soc,
+                    androidRelease = Build.VERSION.RELEASE,
+                    apiLevel = Build.VERSION.SDK_INT,
+                    vulkanVersion = vulkanVersion,
                     modelName = _uiState.value.activeModel?.name ?: "Unknown",
                     gpu = _uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" },
                     backend = _uiState.value.backendInfo.ifBlank { "Unavailable" },
