@@ -154,6 +154,11 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.importChats(it) } }
 
+    val exportBenchmarkHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> uri?.let { viewModel.exportBenchmarkHistory(it) } }
+
+
     val exportAssistantProfilesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let { viewModel.exportAssistantProfiles(it) } }
@@ -526,6 +531,12 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+                Button(
+                    onClick = { exportBenchmarkHistoryLauncher.launch("offline-llm-benchmarks.csv") },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Export benchmark history (CSV)")
                 }
             }
 

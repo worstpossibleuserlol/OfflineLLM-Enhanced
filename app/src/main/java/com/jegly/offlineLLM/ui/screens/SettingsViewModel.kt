@@ -24,6 +24,7 @@ import com.jegly.offlineLLM.utils.FileUtils
 import com.jegly.offlineLLM.utils.LocalAttachmentStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkRecord
+import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryExport
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import com.jegly.offlineLLM.utils.OnnxSentenceEmbeddingEngine
 import com.jegly.offlineLLM.utils.ToolExecutionAuditEntry
@@ -316,6 +317,9 @@ class SettingsViewModel @Inject constructor(
                     androidRelease = Build.VERSION.RELEASE,
                     apiLevel = Build.VERSION.SDK_INT,
                     vulkanVersion = vulkanVersion,
+                    modelSha256 = _uiState.value.activeModel?.sha256.orEmpty(),
+                    modelSizeBytes = _uiState.value.activeModel?.sizeBytes ?: 0L,
+                    contextSize = settingsRepository.contextSize,
                     modelName = _uiState.value.activeModel?.name ?: "Unknown",
                     gpu = _uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" },
                     backend = _uiState.value.backendInfo.ifBlank { "Unavailable" },
@@ -967,6 +971,26 @@ class SettingsViewModel @Inject constructor(
                 Toast.makeText(application, "Chats exported", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(application, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun exportBenchmarkHistory(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val csv = withContext(Dispatchers.IO) {
+                    val records = benchmarkHistoryStore.load()
+                    if (records.isEmpty()) throw IOException("There are no device benchmark results to export.")
+                    DeviceBenchmarkHistoryExport.toCsv(records)
+                }
+                withContext(Dispatchers.IO) {
+                    val output = application.contentResolver.openOutputStream(uri)
+                        ?: throw IOException("The selected export destination could not be opened.")
+                    output.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+                }
+                Toast.makeText(application, "Device benchmark history exported", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(application, "Benchmark export failed: " + (e.message ?: "unknown error"), Toast.LENGTH_LONG).show()
             }
         }
     }
