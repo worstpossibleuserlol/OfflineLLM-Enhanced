@@ -4,7 +4,7 @@
 
 # OfflineLLM Enhanced
 
-### Private, on-device AI for Android — extended with local files, documents, voice and experimental multimodal input.
+### Private, on-device AI for Android — GGUF chat, local files and RAG, voice, safe local tools and experimental multimodal input.
 
 [![Android CI](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml/badge.svg?branch=feature%2Foffline-multimodal-voice-rag)](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/workflows/android-ci.yml)
 [![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
@@ -22,7 +22,7 @@
 
 > **This is a development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM).** It preserves the upstream Kotlin application, Jetpack Compose interface, Room persistence and llama.cpp runtime. The work here extends that app; it is not a replacement UI or an unrelated codebase.
 >
-> **Build status:** the latest Android CI attempt failed in Android SDK setup before Gradle or native compilation started. The workflow is being corrected. No verified APK from this feature branch is being claimed. The new native multimodal path remains experimental until an Android/NDK build and real model tests pass.
+> **Verification status (14 December 2026):** recent CI runs have completed Android SDK/NDK, Vulkan-header and Gradle setup successfully. The latest completed test run reached Kotlin/native compilation and debug APK packaging, then failed one unit test because the manual-memory prompt header was not included in its 8,000-character budget. That limit is fixed in commit [ca433658](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/ca433658fd8d56089008cfe47379e3c8452deef4); CI for that fix is still running. There is no passing CI result for the current branch head yet, and no physical-device or Mali/Adreno benchmark is claimed. The mtmd media path remains experimental.
 
 ## ✦ Project overview
 
@@ -86,18 +86,39 @@ These are inherited upstream screenshots. They show the interface this fork keep
 
 | Area | Current implementation |
 |---|---|
-| Attachments | Multi-file Storage Access Framework picker and per-file grants |
-| File integrity | Bounded private copy, MIME type, size, SHA-256, safe path validation and stale orphan cleanup |
-| Chat history | Message attachment metadata persisted through a Room migration |
-| Documents | Text/source, text PDF, DOCX, XLSX and PPTX extraction with limits |
-| Retrieval | Local chunk index capped at 32 MiB / 20,000 chunks, lexical ranking and source-labelled excerpts |
-| Voice input | Android on-device speech recognizer when the device provides one |
-| Voice output | Existing Android TTS with speech-rate and pitch controls |
-| Assistants | Create, edit, select, delete and bounded JSON import/export for encrypted system-prompt profiles |
-| Memory | Opt-in manual notes stored in encrypted settings, editable/deletable by the user; disabled by default |
-| Diagnostics | SoC, ABI, RAM, Vulkan availability, backend and thermal report |
-| Benchmarks | Local generation throughput, duration, model and context history |
-| Multimodal | Experimental .mmproj import and mtmd image/audio path; videos sampled to JPEG keyframes |
+| Attachments | Multi-file Storage Access Framework picker, per-file grants and private app storage |
+| File integrity | Bounded imports, MIME classification, SHA-256, UUID-bound paths, orphan cleanup and safe deletion |
+| Model library | GGUF architecture/tensor metadata, fingerprinting, duplicate SHA-256 rejection and safe deletion |
+| Model preflight | Conservative weight/RAM fit estimate, suggested context and CPU threads, GPU and thermal warnings |
+| Documents | Bounded text, source, text-PDF, DOCX, XLSX and PPTX extraction |
+| Retrieval | Local chunk index capped at 32 MiB / 20,000 chunks; source-labelled lexical ranking with reduced repeated tokenization |
+| Voice | On-device Android speech recognition when available and adjustable Android TTS |
+| Assistants | Encrypted named profiles with bounded JSON import/export |
+| Memory | Opt-in user-authored notes in encrypted settings; edit/delete controls and a strict total prompt budget |
+| Diagnostics | Copyable local support report with device, model, runtime and benchmark details; no chat text or private paths |
+| Live generation | Streaming response, live tokens/s metric, context-usage display and keep-screen-on only while generating |
+| Local tools | Explicit slash commands for tools, calculator, date and time; no shell or model-generated code execution |
+| Multimodal | Experimental mmproj/mtmd image and supported audio path; videos sampled into JPEG keyframes |
+| UI and identity | Retained upstream Jetpack Compose app UI with a refreshed OfflineLLM Enhanced launcher icon |
+
+### Offline local tools
+
+The chat accepts these explicit, deterministic commands:
+
+| Command | Action |
+|---|---|
+| /tools | Show the available local commands |
+| /calc (2 + 3) * 4 | Evaluate bounded arithmetic locally |
+| /date | Show the device's local date |
+| /time | Show the device's local time |
+
+The calculator is a small arithmetic parser—not Kotlin/JavaScript evaluation, a shell, or an agent runtime. Commands are user-entered; model output cannot invoke them. They work without loading a model and never access the network.
+
+### Model and device reliability
+
+Before loading a model, Settings can show an advisory fit estimate and applyable context/thread suggestions using available RAM, model-file size, CPU core count, ABI, Vulkan/backend detection and thermal state. This is not a compatibility guarantee: mmap residency, KV-cache size, architecture, driver allocations and background apps affect actual memory use.
+
+The generation engine rejects overlapping requests instead of starting two completion loops on the same native model instance. Model import rejects a duplicate valid SHA-256 fingerprint. These measures reduce avoidable failures; they do not eliminate native crashes or device-specific driver bugs.
 
 <details>
 <summary><strong>Document processing boundaries</strong></summary>
@@ -127,6 +148,8 @@ The native path uses an experimental API. It is **not yet verified by a successf
 
 </details>
 
+The launcher icon is a native adaptive vector asset, and the display name is **OfflineLLM Enhanced**.
+
 ## 🔒 Privacy
 
 The offline-first boundary from upstream is preserved.
@@ -151,14 +174,14 @@ Model size, quantization, context length, RAM, CPU features, GPU driver, thermal
 | Milestone | Scope | State |
 |---|---|---|
 | 01 · Foundation | Preserve upstream app, database, chat and runtime | Inherited |
-| 02 · File platform | Attachments, private storage, checksums and message metadata | Source-integrated; build pending |
+| 02 · File platform | Attachments, private storage, checksums and message metadata | Source-integrated; CI pending |
 | 03 · Documents | PDF/Open XML extraction, chunking and lexical retrieval | Source-integrated; parser limits apply |
 | 04 · Voice | On-device speech input and configurable Android TTS | Source-integrated; system service required |
 | 05 · Assistants | Encrypted named profiles bound to new chats | Source-integrated |
 | 06 · Multimodal | mtmd, .mmproj, images, audio and video keyframes | Experimental; validation pending |
-| 07 · Hardware | Mali/Adreno profiling, memory budgets and thermal tuning | Partial; device tests pending |
+| 07 · Hardware | Model-fit estimates, context/thread suggestions, backend and thermal guidance | Source-integrated; physical-device validation pending |
 | 08 · Advanced RAG | Embeddings, hybrid search, reranking and evaluation | Planned |
-| 09 · AI tools | Structured output, approved tools, memory and workflows | Planned |
+| 09 · AI tools | Explicit local calculator/date/time commands; structured model tool calling and workflows | Local commands source-integrated; model tool calling planned |
 | 10 · Release hardening | Tests, compatibility matrix, performance regressions and signed builds | Planned |
 
 The detailed backlog contains model management, runtime adapters, hardware, multimodal, retrieval, voice, assistants, customization, security and release engineering: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
@@ -258,7 +281,7 @@ This repository distinguishes different evidence levels:
 - **Device-tested:** the feature was exercised on a physical Android device with the stated model/runtime.
 - **Release-ready:** build, tests, privacy review and required device checks passed.
 
-At this update, the new multimodal code has not completed a successful Android/NDK build. There is no verified APK release from this feature branch. APKs published by the upstream repository are not fork builds and are not distributed here as fork releases.
+The most recent completed CI failure exposed a unit-test assertion in the local-memory context budget; the bug is fixed in commit ca433658, and CI for that fix is still running. There is no verified passing APK build for the current branch head and no physical-device validation of the new features. APKs published by the upstream repository are not fork builds and are not distributed here as fork releases.
 
 See **[docs/FEATURE_IMPLEMENTATION_STATUS.md](docs/FEATURE_IMPLEMENTATION_STATUS.md)**.
 

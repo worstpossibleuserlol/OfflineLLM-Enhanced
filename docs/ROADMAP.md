@@ -19,6 +19,7 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [ ] Room migration tests for every schema version.
 - [ ] Conversation export/import round-trip tests.
 - [ ] Model load/unload lifecycle tests.
+- [x] Reject overlapping generation requests before they share the native completion context.
 - [ ] Cancellation and repeated-load stress tests.
 - [ ] Startup and native-load crash diagnostics.
 - [ ] Dependency and licence inventory automation.
@@ -30,7 +31,7 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [x] Expose GGUF architecture, tensor count and SHA-256 fingerprint in the existing model library.
 - [ ] Local model library with architecture, quantization, size and path.
 - [ ] Model tags, favourites and collections.
-- [ ] Duplicate detection using size and SHA-256.
+- [x] Reject duplicate imports using validated SHA-256 fingerprints.
 - [ ] Resumable import with progress, pause and cancel.
 - [x] Free-space checks before large imports.
 - [ ] Sidecar association and compatibility metadata.
@@ -50,15 +51,15 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [x] Add SoC, ABI, RAM, Vulkan and thermal diagnostics.
 - [ ] Mali/Adreno driver reporting with confidence levels.
 - [ ] Per-model CPU/Vulkan benchmark profiles.
-- [ ] RAM estimator for model weights, context and KV cache.
-- [ ] Context recommendations from available memory.
+- [x] Conservative model-file/RAM estimate with explicit limits (not an architecture-aware KV-cache estimator).
+- [x] Applyable context suggestions from available RAM and model context metadata.
 - [ ] Thermal warnings and workload throttling.
 - [ ] Battery-aware inference options.
 - [ ] CPU/Vulkan/hybrid comparison reports.
 - [ ] Performance history graphs and export.
 - [ ] Backend failure classification and CPU rollback.
 - [ ] Driver-specific regression tracking.
-- [ ] Model-load preflight memory estimate.
+- [x] Show a conservative model-fit estimate and applyable context/thread suggestions in Settings.
 
 **Acceptance:** recommendations come from the exact device/backend measurements. GPU acceleration is never forced by GPU name alone.
 
@@ -88,6 +89,7 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [x] DOCX, XLSX and PPTX Open XML extraction.
 - [x] Overlapping document chunks.
 - [x] Local lexical ranking and source-labelled excerpts.
+- [x] Tokenize each indexed chunk once per retrieval request to reduce repeated CPU work.
 - [x] Retrieved text treated as untrusted content.
 - [ ] Offline OCR for scanned PDFs.
 - [ ] Legacy binary Office support, subject to safe parser selection.
@@ -179,12 +181,13 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [ ] Tool/function-call data structures.
 - [ ] Tool registry with schemas and permissions.
 - [ ] Explicit user approval before side effects.
-- [ ] Local calculator tool.
+- [x] Explicit /calc command using a bounded arithmetic parser.
 - [ ] Local file and document lookup tools.
-- [ ] Conversation export and note-generation tools.
+- [x] Explicit /date and /time local utility commands.
 - [ ] Tool-call transcript and audit history.
 - [ ] Timeouts, cancellation and recovery.
 - [ ] Safe multi-step workflow limits.
+- [x] Keep initial local tools user-invoked; no model-generated command execution.
 - [ ] Optional local HTTP endpoint after security review.
 - [ ] Local OpenAI-compatible API as explicit opt-in only.
 
@@ -195,6 +198,8 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [x] No INTERNET, ACCESS_NETWORK_STATE or ACCESS_WIFI_STATE permission in app manifest.
 - [x] New content stored in app-private directories.
 - [x] Local generation diagnostics.
+- [x] Copyable diagnostics report excluding chat and attachment content.
+- [x] Live generation throughput feedback and keep-screen-on only while generating.
 - [x] Implementation status documentation.
 - [ ] Room migration tests.
 - [ ] Parser fuzzing and ZIP-bomb fixtures.

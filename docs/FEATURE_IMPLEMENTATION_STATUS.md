@@ -1,101 +1,85 @@
 # OfflineLLM Enhanced — implementation status
 
-This is a development fork of jegly/OfflineLLM. The Kotlin / Jetpack Compose app, original chat interface, Room persistence and llama.cpp native runtime are retained. New functionality is wired into those existing layers rather than replacing the app UI.
+This is an additive development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM). It keeps the original Android Kotlin application, Jetpack Compose chat/settings UI, Room persistence, SmolLM JNI bridge and pinned llama.cpp submodule. The goal is to extend the actual Android app—not replace it with a separate prototype.
 
-## Implemented in this branch
+## Implemented in source
 
-### Existing upstream capabilities retained
+### Upstream app and runtime retained
 
-- GGUF model import and model metadata, including architecture, tensor count and SHA-256 fingerprint.
-- llama.cpp text inference through the existing JNI layer.
-- Existing CPU feature selection and optional Vulkan offload with CPU fallback.
-- Context and sampling controls, chat history and model benchmarks.
-- Theme/font customization, Markdown rendering, encrypted settings, biometric lock and chat backup/export/import.
-- Android system Text-to-Speech read-aloud.
+- GGUF import, model selection, conversation history and streaming text generation through llama.cpp.
+- ARM CPU feature dispatch and opt-in Vulkan offload with CPU fallback.
+- Sampling controls, context controls, Markdown messages and local generation history.
+- Jetpack Compose appearance system, fonts, palettes, encrypted settings and optional biometric lock.
+- Android system text-to-speech and chat backup/import/export.
 
-### Attachments and local files
+### Model library and hardware guidance
 
-- Multiple file selection through Android's Storage Access Framework picker.
-- Per-file URI grants; no broad storage permission is requested.
-- Files are copied into app-private storage with a 200 MiB per-file import ceiling, SHA-256 digest, MIME type, size and media classification.
-- Attachment metadata is persisted on messages through a Room 1 to 2 migration and retained in chat JSON backups.
-- Attachment file paths are bound to per-attachment UUID directories and validated before indexing, reading or deleting; deleting a message/chat clears its private files and retrieval chunks. Startup maintenance removes only unreferenced attachment folders older than 24 hours and reconciles the lexical index against saved message metadata.
-- Settings chat export serializes the actual conversations and messages instead of an empty list.
-- Pending attachment removal also removes local retrieval index entries. Switching chats clears the previous conversation's unsent attachments, and media preprocessing runs on an IO worker rather than the UI thread.
-- Image, video, audio, document and generic-file types are distinguished.
+- Model metadata includes architecture, tensor count and SHA-256 fingerprint, with Room schema migration.
+- Imports use temporary staging, free-space checks, GGUF header validation, bounded progress and atomic rename behaviour.
+- A valid duplicate SHA-256 fingerprint is rejected rather than imported again under a different filename.
+- Settings offers an advisory memory-fit estimate, a suggested context size and suggested CPU thread count.
+- Fit guidance includes ABI, Vulkan/backend, Mali/Adreno label and thermal warnings. It does not claim that a GPU is fast or that a model is guaranteed to load; estimates are not physical-device benchmarks.
+- Safe model deletion restricts file deletion to the app's private models directory and unloads the active model before deleting it.
 
-### Documents and local retrieval
+### Attachments, documents and retrieval
 
-- Plain text and source files: TXT, Markdown, CSV/TSV, JSON, XML, HTML, Kotlin/Java, Python, JavaScript/TypeScript, C/C++, Rust, Go, YAML, TOML, INI, Gradle, SQL, shell scripts and logs. Text sources are limited to 2 MiB per file.
-- Text-based PDF extraction through com.tom-roush:pdfbox-android:2.0.27.0, limited to 40 MiB and 80 pages.
-- DOCX, XLSX and PPTX text extraction from bounded Open XML ZIP entries. Archive size, entry count, XML size, sheet/slide count and resulting text are limited to reduce memory and ZIP-bomb risks.
-- Legacy binary DOC/XLS/PPT files are not parsed. Scanned/image-only PDF OCR is not implemented.
-- Extracted text is split into overlapping local chunks and indexed in an app-private JSON store. The index is capped at 32 MiB / 20,000 chunks, with per-document chunk limits. Lexical relevance scoring selects up to five source-labelled excerpts for a prompt.
-- Retrieved excerpts are explicitly treated as untrusted source data, not instructions. This is lexical retrieval, not embedding-based semantic RAG or reranking.
+- Multi-file Android Storage Access Framework import with per-file URI grants; files are stored in private app storage.
+- 200 MiB per-file attachment cap, SHA-256 metadata, MIME classification, UUID-bound paths and path validation.
+- Attachment metadata is stored with messages and chat JSON backups. Chat/message deletion removes associated files and index entries.
+- Startup reconciliation removes only old unreferenced UUID attachment directories and prunes stale retrieval records.
+- Bounded extraction for source/text formats, eligible text PDFs, DOCX, XLSX and PPTX. Scanned-only OCR and legacy binary Office formats are not supported.
+- App-private local chunk index capped at 32 MiB / 20,000 chunks, with per-document chunk limits.
+- Local lexical retrieval returns source-labelled excerpts and treats retrieved text as untrusted data, never as instructions.
+- Retrieval ranking tokenizes each indexed chunk once per search request rather than retokenizing every chunk for each query term. This is still lexical search, not embeddings, vector search or semantic reranking.
 
-### Image, video and audio inputs
+### Image, video and audio
 
-- Images and videos can be imported as attachments. When a matching vision-capable projector is installed, images are decoded and resized to JPEG with a maximum 1280-pixel edge. Temporary JPEG files are deleted after inference or when generation is rejected before it begins.
-- Video is sampled locally into up to six timestamp-labelled JPEG keyframes per video, with a maximum of 16 media inputs in one turn. Raw video is not sent directly to llama.cpp. Partial keyframes are deleted if extraction fails.
-- WAV, MP3 and FLAC audio files can be passed to the pinned mtmd helper where the selected projector/model supports audio. Other audio types remain stored but are not sent to the model. Video audio-track extraction is not implemented.
-- A matching .mmproj GGUF sidecar can be selected in Settings. It is copied into app-private storage, checked for GGUF magic, and its path is kept in encrypted settings.
-- The Kotlin inference layer passes media descriptors through JNI. The native C++ layer initializes the pinned experimental mtmd context, tokenizes interleaved text/media input, evaluates multimodal chunks, then continues sampling through the existing completion loop.
-- A compatible text model and matching .mmproj sidecar are both required. Model support varies. Without a projector, the app reports that media was not actually supplied to the model.
+- Image/video attachments are imported locally. With a matching vision/audio mmproj projector, images can be decoded/resized and videos sampled into timestamp-labelled keyframes.
+- A turn is bounded to 16 media inputs; a video is sampled into up to six JPEG keyframes. Raw video is not passed as a single model input.
+- WAV/MP3/FLAC may use the pinned mtmd helper when the chosen model/projector supports that audio path.
+- The Kotlin/JNI/C++ mtmd path is experimental. It requires a compatible text-model and projector pair. Unsupported media is explicitly reported as not passed to the model.
+- Video audio-track extraction, general audio transcription and broad media-format compatibility are not implemented.
 
-### Voice
+### Voice, assistants and memory
 
-- Microphone input requests RECORD_AUDIO only when the microphone control is tapped.
-- Speech recognition uses Android's on-device SpeechRecognizer on Android 12/API 31 or newer where an on-device recognition service is available. It does not silently fall back to a network recognizer.
-- Recognized text is placed into the existing chat composer for review and sending.
-- Existing Android system TTS is retained; speech rate and pitch are adjustable in Settings.
-- This is not continuous full-duplex voice chat. No bundled Whisper or neural TTS model is included, and audio-file transcription is not implemented.
+- Microphone permission is requested only when the user taps the microphone control.
+- Speech input uses Android's on-device recognizer where the device provides one. Recognized text is returned to the composer for user review.
+- Existing Android TTS supports adjustable speech rate and pitch. Bundled Whisper/neural TTS and full-duplex voice are not included.
+- Custom assistant profiles are encrypted and support create/edit/select/delete plus bounded versioned JSON import/export.
+- Manual memory is disabled by default. Up to 20 user-authored notes are stored in encrypted settings and can be edited/deleted. Insertion into prompts requires an explicit toggle; notes are labelled as untrusted context.
+- The total manual-memory prompt content, including its safety preamble, is bounded to 8,000 characters.
 
-### Assistant profiles and diagnostics
+### Reliability, diagnostics and local utilities
 
-- Custom assistant profiles store a name and system prompt in the encrypted settings store.
-- Assistant profiles can be exported to and imported from a bounded versioned JSON archive. Import merges unique profiles and generates new IDs to avoid replacing profiles referenced by existing chats.
-- Profiles can be created, edited, selected and deleted from the existing Settings UI. New conversations retain the selected profile; existing conversations keep their original system-prompt selection.
-- Local generation history stores recent observed tokens/second, duration, model identifier, backend and context usage.
-- A device diagnostics helper reports SoC, ABI list, RAM, Vulkan availability, registered backend and thermal state. Its Mali recommendation treats CPU as the baseline until the exact device/backend is benchmarked.
-- Settings displays the device report and recent generation measurements.
+- The inference engine reserves the native generation context and rejects a concurrent second request instead of cancelling and overlapping completion loops on the same JNI instance.
+- Live tokens-per-second updates are emitted while generation is running; the existing context-use indicator remains in the chat UI.
+- The screen is kept awake only during active generation and the flag is cleared when generation ends or the screen leaves composition.
+- A copyable local diagnostic report includes device/Android/ABI/CPU/RAM/storage/Vulkan/backend/thermal data, selected model metadata, runtime settings and recent generation summaries. It excludes chat contents, attachment contents and private paths.
+- Explicit user-entered local commands: /tools, /calc, /date and /time. The calculator uses a bounded arithmetic parser. There is no shell access, arbitrary code evaluation, network action or model-generated tool execution.
+- The launcher icon and app display label are updated for OfflineLLM Enhanced.
 
-## Not implemented yet
+## Not implemented or not validated yet
 
-- MLC-LLM and MNN native Android runtime adapters.
-- Hugging Face model catalogue/search/download queue and resumable remote downloads.
-- LocalAI/OpenAI-compatible endpoint support. The offline-first permission boundary is preserved; no Internet permission or network backend was added.
-- Embedding model management, semantic vector retrieval, hybrid search, reranking and retrieval evaluation.
-- OCR for scanned PDFs/images, plus broader archive/document formats and image/chart extraction from documents.
-- Bundled offline ASR/TTS engines, continuous duplex voice, VAD, audio playback controls and video audio-track extraction.
-- Persistent user memory, memory editor, import/export and automated conversation summarization.
-- Full tool/function calling, structured JSON-schema decoding, safe tool execution UI and agent workflows.
-- Advanced chat editing/branching/compare workflows and per-profile generation controls.
-- GPU auto-tuning and device-specific Mali/Adreno performance profiles validated on physical phones.
-- Regression suites for model compatibility, large-context memory pressure, thermal behaviour and native multimodal accuracy.
+- Hugging Face model catalogue/search and resumable downloads. The app intentionally retains its no-network manifest; no INTERNET or network-state permissions were added.
+- MLC-LLM or MNN Android runtime adapters and runtime switching.
+- Embedding model management, vector database, semantic/hybrid search, reranking, page/slide/cell citations and retrieval evaluation.
+- OCR for scanned PDFs/images, image/chart extraction from office documents, EPUB/RTF and legacy binary Office parsing.
+- Bundled offline ASR/Whisper, bundled neural TTS, audio-file transcription, full-duplex voice, VAD and video audio-track extraction.
+- Full model-initiated function calling, schema-constrained JSON generation, permissioned agent workflows or arbitrary automation. The implemented slash commands are explicit user actions only.
+- Chat edit/regenerate, branching/compare, pinned/archive improvements, per-profile runtime settings and long-chat summaries.
+- Physical-device model compatibility matrices, Mali/Adreno driver-specific benchmarks, automated GPU tuning, thermal throttling policies and CPU/Vulkan parity tests.
+- Exhaustive regression, migration, parser-fuzzing, native cancellation and stress tests.
 
 ## Build and verification status
 
-The Android SDK/NDK setup and Gradle configuration now complete successfully. CI run 49203429396 passed the unit tests and debug APK build for commit 174f1561d7c8f788ff7f2cf96e020db9ecb98801. That verifies the app and features present at that commit, but does not cover the later attachment-path hardening, its new tests, or assistant-profile archive work.
+Current feature branch head at this update: ca433658fd8d56089008cfe47379e3c8452deef4.
 
-The current branch head is 955fe0a2d18b56f1fe50a73e2bf9adadadebe05a. Its Android CI run is being used to verify the newer changes. No physical-device test or Mali/Adreno benchmark has been performed. The native mtmd path remains experimental until model/projector tests pass on real devices.
+The Android SDK/NDK, Vulkan-header installation and Gradle setup stages have completed successfully in recent CI attempts. The latest completed test run for commit c34f5eec got through app/Kotlin compilation, native build and the debug APK packaging task, then failed one unit test: LocalMemoryPolicyTest.formattedMemoryIsBoundedAndExplicitlyUntrusted. The test found that the safety preamble was not deducted from the 8,000-character memory context budget.
 
-Required native toolchain follows upstream: Android SDK API 37, NDK 27.2.12479018, CMake, the llama.cpp submodule, Vulkan-Headers and SPIRV-Headers. Performance and memory claims must be measured on actual hardware.
+That specific bug is fixed in ca433658 by subtracting the already-appended preamble length before appending notes. CI run 49209688924 is checking that fix. A passing CI result for the current head is not yet confirmed. No physical Android device test or Mali/Adreno benchmark has been performed.
 
-## Latest build diagnosis
+Required native build components follow the project configuration: JDK 17, Android SDK API 37, NDK 27.2.12479018, CMake, recursive llama.cpp submodule, Vulkan-Headers and SPIRV-Headers. The mtmd image/audio path remains experimental until a successful build and compatible model/projector tests on real hardware.
 
-The Android SDK/toolchain setup now completes and Gradle reaches KSP. The first application build stops in Hilt because its transitive Kotlin metadata reader only accepts metadata through 2.4.0 while the project compiler emits 2.5.0. The KSP configuration now explicitly includes the matching `org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0` reader, following the Dagger/Hilt compatibility workaround. A fresh CI build is required to confirm the fix and reveal any subsequent Kotlin/native issues.
+## Engineering rule
 
-
-### Native metadata memory management
-
-- GGUF metadata reads now own and release the native `gguf_context` through `Closeable`/`use`. Both model load and model registration close metadata contexts deterministically rather than leaking one context per read.
-
-
-### Model library metadata
-
-- The model table stores GGUF architecture, tensor count and SHA-256. Existing databases migrate from schema version 2 to 3 with defaults, preserving installed model records. New imports calculate SHA-256 during the original copy pass and read architecture/tensor metadata through a short-lived native GGUF context.
-
-
-### User-controlled local memory
-
-- Manual memory is disabled by default and stored in EncryptedSharedPreferences. Users can add, edit and delete up to 20 notes (60-character titles, 1,200-character note bodies and an 8,000-character total prompt context). Notes are inserted only when the explicit Settings toggle is enabled; no automatic extraction or cloud sync is performed. The prompt marks them as user-authored untrusted context rather than instructions.
+A feature is not marked complete because a UI control exists. Source integration, automated CI, real-device validation and release readiness are separate evidence levels. Performance claims must name the device, model, quantization, context and backend that were actually tested.
