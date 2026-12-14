@@ -123,13 +123,15 @@ object RuntimePackageInspector {
             readJsonObject(mlcCache)
             val modelLibrary = config["model_lib"]?.jsonPrimitive?.contentOrNull
                 ?: config["model_lib_name"]?.jsonPrimitive?.contentOrNull
-            require(!modelLibrary.isNullOrBlank()) {
-                "MLC model config does not declare a model library name."
+            require(!modelLibrary.isNullOrBlank() &&
+                modelLibrary.matches(Regex("^[A-Za-z0-9_]{1,128}$"))) {
+                "MLC model library must be a plain 1–128 character identifier."
             }
             val weightFiles = files.filter { file ->
                 val name = file.name.lowercase(Locale.ROOT)
-                name.endsWith(".bin") || name.endsWith(".safetensors") ||
-                    name.endsWith(".params") || name.startsWith("params_shard_")
+                (name.endsWith(".bin") || name.endsWith(".safetensors") ||
+                    name.endsWith(".params") || name.startsWith("params_shard_")) &&
+                    file.length() > 0L
             }
             require(weightFiles.isNotEmpty()) {
                 "MLC package config is present, but no packaged model weights were found."
@@ -145,11 +147,16 @@ object RuntimePackageInspector {
         }
 
         val mnnConfig = byName["config.json"]
-        val mnnWeights = files.filter { it.extension.equals("mnn", ignoreCase = true) }
+        val mnnWeights = files.filter {
+            it.extension.equals("mnn", ignoreCase = true) && it.length() > 0L
+        }
         if (mnnConfig != null || mnnWeights.isNotEmpty()) {
             require(mnnConfig != null) { "MNN package is missing config.json." }
-            require(mnnWeights.isNotEmpty()) { "MNN package config is present, but no .mnn model weights were found." }
-            readJsonObject(mnnConfig)
+            require(mnnWeights.isNotEmpty()) {
+                "MNN package config is present, but no non-empty .mnn model weights were found."
+            }
+            val config = readJsonObject(mnnConfig)
+            require(config.isNotEmpty()) { "MNN config.json must contain model configuration." }
             return RuntimePackageInspection(
                 format = RuntimePackageFormat.MNN,
                 displayName = root.name,
