@@ -96,6 +96,7 @@ import com.jegly.offlineLLM.utils.DeviceRuntimeInspector
 import com.jegly.offlineLLM.utils.DeviceRuntimeReport
 import com.jegly.offlineLLM.utils.GenerationHistory
 import com.jegly.offlineLLM.utils.GenerationSample
+import com.jegly.offlineLLM.utils.CrashReportStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -111,14 +112,19 @@ fun SettingsScreen(
     val context = LocalContext.current
     var runtimeReport by remember { mutableStateOf<DeviceRuntimeReport?>(null) }
     var recentBenchmarks by remember { mutableStateOf<List<GenerationSample>>(emptyList()) }
+    var latestCrashReport by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(uiState.backendInfo) {
         val snapshot = withContext(Dispatchers.IO) {
-            DeviceRuntimeInspector.inspect(context.applicationContext, uiState.backendInfo) to
-                GenerationHistory(context.applicationContext).getRecent(5).reversed()
+            Triple(
+                DeviceRuntimeInspector.inspect(context.applicationContext, uiState.backendInfo),
+                GenerationHistory(context.applicationContext).getRecent(5).reversed(),
+                CrashReportStore.readLatest(context.applicationContext)
+            )
         }
         runtimeReport = snapshot.first
         recentBenchmarks = snapshot.second
+        latestCrashReport = snapshot.third
     }
 
     val importModelLauncher = rememberLauncherForActivityResult(
@@ -623,6 +629,19 @@ fun SettingsScreen(
                             }
                         ) {
                             Text("Copy diagnostic report")
+                        }
+                        latestCrashReport?.let { crashReport ->
+                            TextButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                        as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(
+                                        android.content.ClipData.newPlainText("OfflineLLM last crash", crashReport)
+                                    )
+                                }
+                            ) {
+                                Text("Copy last crash report")
+                            }
                         }
                     }
                 }
