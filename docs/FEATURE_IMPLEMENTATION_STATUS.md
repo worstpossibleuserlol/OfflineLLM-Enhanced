@@ -17,6 +17,7 @@ This document reports what exists in the Android source tree, what is experiment
 - A bounded 20-item queue persists repository/file metadata and resumes after app restart; partial bytes remain in app-private storage.
 - Interrupted downloads retain a partial `.part` file and ETag; a later download sends HTTP Range/If-Range requests and checks Content-Range before appending.
 - Completed files are checked for GGUF magic and, when supplied by the Hub, SHA-256 before being promoted to the model directory.
+- Catalogue requests are not made automatically on screen open; search and download network activity begins only after explicit user action.
 - Gated repositories and authenticated/private Hugging Face access are not supported by this catalogue.
 - The manifest declares INTERNET only for explicit Hugging Face searches/downloads. Core model inference, OCR, semantic embedding, retrieval and local speech processing do not require a cloud inference service.
 
@@ -40,8 +41,8 @@ This document reports what exists in the Android source tree, what is experiment
 
 ### Structured function calling and local tools
 - Function-call decoding uses llama.cpp grammar-constrained output plus JSON parsing/validation.
-- The currently supported JSON Schema subset includes bounded objects, arrays, strings, integers, numbers, booleans, null, enum and const constraints.
-- Unsupported schema keywords fail closed rather than silently weakening the grammar. This is not complete support for every JSON Schema draft/keyword; for example, arbitrary patterns, formats, unions/conditionals and numeric-bound grammar constraints are not supported.
+- The currently supported JSON Schema subset includes bounded objects and arrays, strings, booleans, null, enum and const constraints, plus finite integer-valued numeric ranges constrained to at most 128 literal alternatives. Object property-count limits, typed additional properties in post-generation validation, and unique array items are also checked.
+- Grammar constraints and post-generation validation are deliberately separate. Unsupported constructs (including arbitrary patterns, formats, unions/conditionals, fractional or open-ended numeric ranges, and general-purpose JSON Schema features) fail closed rather than silently weakening the grammar. This is not full JSON Schema draft compliance.
 - Only registered local functions are available, and the chat flow requires user approval before a function runs. This is not arbitrary shell, code execution or unrestricted agent automation.
 - Explicit /calc, /date, /time and /tools commands remain available.
 
@@ -52,7 +53,7 @@ This document reports what exists in the Android source tree, what is experiment
 - Chat export/import, conversation search, assistant profiles and opt-in user-authored local memory are implemented.
 
 ### GPU benchmarks and device diagnostics
-- Settings includes an explicit on-device benchmark action. It runs the currently loaded model with a 128-token prompt, 32 generated tokens and two repetitions, then stores the result with manufacturer/device, SoC, GPU label, backend and model metadata.
+- Settings includes an explicit on-device benchmark action. It runs the currently loaded model with a 128-token prompt, 32 generated tokens and two repetitions, then stores manufacturer/device, SoC, Android release/API level, detected Vulkan feature version, GPU label, backend and model metadata.
 - The bounded history store keeps up to 40 records in app-private storage. CSV export quotes fields, preserves embedded newlines and neutralizes spreadsheet-formula-leading cells. Mali/Adreno-aware compatibility advice and benchmark-history policies have unit tests.
 - This is per-device measurement infrastructure, not a verified cross-device performance database. No published Mali/Adreno SKU matrix or claims of faster inference are made without measurements on the named device, model, quantization, context and backend. GPU driver versions are not currently recorded in each benchmark result.
 - Vulkan availability alone is not treated as proof that Vulkan is faster.
@@ -60,12 +61,15 @@ This document reports what exists in the Android source tree, what is experiment
 ### Reliability and tests
 - Generation reserves the single native context and rejects overlapping generation requests.
 - Native inference load/generate/unload operations are serialized; GPU model-load failure can retry on CPU.
+- JNI entry points convert C++ exceptions into Java exceptions before they cross the JNI boundary; native handles are checked, and duplicate/empty model handles are rejected by the Kotlin wrapper.
+- MLC package inspection restricts model-library identifiers to bounded plain names; empty MLC/MNN weight files are rejected.
 - A bounded local crash report is written before Android's previous uncaught-exception handler is invoked. Reports are not uploaded automatically and exclude chat/attachment bodies.
 - Semantic embedding operations now share a lifecycle lock with ONNX session disposal, avoiding teardown of an ONNX native session while an embedding call is in flight.
 - Failed ONNX session validation closes the just-created native session before reporting the invalid model.
 - ONNX output tensor dimensions are checked as positive bounded values before buffer indexing/allocation.
-- Automated tests cover Hugging Face metadata parsing, JSON Schema grammar/validation, ONNX tokenizer/vector behavior, migration contracts, attachment path/cleanup policies, benchmark policy/export, atomic file replacement, neural TTS model validation, local hybrid-retrieval stress and model compatibility stress.
-- A deterministic interrupted-download/resume regression test has been added to verify Range/If-Range continuation and final integrity checks.
+- Automated tests cover Hugging Face metadata parsing, JSON Schema grammar/validation, ONNX tokenizer/vector behavior, migration contracts, attachment path/cleanup policies, benchmark policy/export, atomic file replacement, neural TTS model validation, local hybrid-retrieval stress and model compatibility stress, queue registration/idempotence, tool-audit privacy bounds and MLC/MNN package validation.
+- A deterministic interrupted-download/resume regression test verifies Range/If-Range continuation and final integrity checks. The local tool audit stores bounded outcomes only, not prompts, arguments, results, attachment contents or paths.
+- Voice output replacement keeps the previous validated WAV until the newly synthesized WAV is complete and atomically published.
 
 ## Not implemented or still requiring validation
 
@@ -78,7 +82,7 @@ This document reports what exists in the Android source tree, what is experiment
 - Room migration contract tests and bounded stress tests exist, but no exhaustive Android-version/device migration sweep, parser fuzzing campaign, native race detector, or physical-device thermal/low-memory stress campaign has been completed.
 - The experimental llama.cpp mtmd image/audio path still requires matching model/projector testing on physical devices.
 - OCR quality is not claimed for handwriting, non-Latin scripts, poor scans or PDFs beyond the page/render limits.
-- The current CI workflow runs JVM unit tests, builds debug and unsigned release APKs, and checks package metadata. It does not replace instrumented tests on arm64 hardware or real-model inference tests.
+- CI is configured to run JVM unit tests, build debug and unsigned release APKs, verify the application ID, and upload both APKs as workflow artifacts. An unsigned release build is not a signed distributable and does not replace instrumented tests on arm64 hardware or real-model inference tests.
 
 ## Current crash/build work
 
@@ -98,6 +102,7 @@ See the live CI workflow for the latest pass/fail result:
 - RAG snapshots are staged beside the destination and published atomically instead of truncating the live index on fallback.
 - Neural TTS stages a complete WAV before replacing an older output.
 - Benchmark history supports CSV export and backwards-compatible metadata fields.
+- Local tool execution has a bounded audit of approved, denied and failed/successful outcomes; it excludes tool arguments and returned data.
 
 ## Engineering rule
 
