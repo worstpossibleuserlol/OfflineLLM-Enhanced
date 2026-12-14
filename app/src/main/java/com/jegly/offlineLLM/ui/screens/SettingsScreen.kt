@@ -501,6 +501,13 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(
+                                (record.androidRelease.ifBlank { "Android unknown" }) +
+                                    (if (record.apiLevel > 0) " · API ${record.apiLevel}" else "") +
+                                    " · Vulkan " + record.vulkanVersion.ifBlank { "unknown" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
                                 record.backend + " · " + java.text.SimpleDateFormat(
                                     "yyyy-MM-dd HH:mm",
                                     java.util.Locale.getDefault()
