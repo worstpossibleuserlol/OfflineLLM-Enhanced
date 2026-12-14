@@ -137,6 +137,7 @@ class InferenceEngine {
         onComplete: (GenerationResult) -> Unit,
         onCancelled: () -> Unit,
         onError: (Exception) -> Unit,
+        onPerformanceUpdate: (Float) -> Unit = {},
         mediaInputs: List<SmolLM.MediaInput> = emptyList(),
     ) {
         stateLock.withLock {
