@@ -122,38 +122,61 @@ class OnnxSentenceEmbeddingEngine(
 ) : AutoCloseable {
     private val environment = OrtEnvironment.getEnvironment()
     private val tokenizer = WordPieceTokenizer(File(modelDirectory, "vocab.txt"), maxSequenceLength)
-    private val session: OrtSession
-    private val inputNames: Set<String>
-    private val outputName: String
+    private data class SessionState(
+        val session: OrtSession,
+        val inputNames: Set<String>,
+        val outputName: String
+    )
 
-    init {
-        val modelFile = File(modelDirectory, "model.onnx")
+    private val runtime = createValidatedSession(modelDirectory, threads)
+    private val session: OrtSession get() = runtime.session
+    private val inputNames: Set<String> get() = runtime.inputNames
+    private val outputName: String get() = runtime.outputName
+
+    /**
+     * Validate the created session before publishing it. If the imported ONNX
+     * model is incompatible, close the native session before propagating the
+     * validation error so repeated bad imports cannot leak native allocations.
+     */
+    private fun createValidatedSession(directory: File, threadCount: Int): SessionState {
+        val modelFile = File(directory, "model.onnx")
         require(modelFile.isFile && modelFile.length() in 1L..MAX_MODEL_BYTES) {
             "Embedding model must be a local ONNX file no larger than 700 MiB."
         }
-        require(threads in 1..4) { "Embedding runtime threads must be between 1 and 4." }
+        require(threadCount in 1..4) { "Embedding runtime threads must be between 1 and 4." }
 
         val options = OrtSession.SessionOptions()
+        var created: OrtSession? = null
         try {
-            options.setIntraOpNumThreads(threads)
+            options.setIntraOpNumThreads(threadCount)
             options.setInterOpNumThreads(1)
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            session = environment.createSession(modelFile.absolutePath, options)
+            val candidate = environment.createSession(modelFile.absolutePath, options)
+            created = candidate
+
+            val candidateInputs = candidate.inputNames
+            require("input_ids" in candidateInputs && "attention_mask" in candidateInputs) {
+                "ONNX model must expose input_ids and attention_mask inputs."
+            }
+            require(candidateInputs.all { it in SUPPORTED_INPUTS }) {
+                "ONNX model has unsupported required inputs: " +
+                    (candidateInputs - SUPPORTED_INPUTS).joinToString()
+            }
+            val candidateOutput = listOf(
+                "sentence_embedding",
+                "sentence_embeddings",
+                "last_hidden_state"
+            ).firstOrNull { it in candidate.outputNames }
+                ?: candidate.outputNames.firstOrNull()
+                ?: throw IllegalArgumentException("ONNX model does not expose an output tensor.")
+
+            return SessionState(candidate, candidateInputs, candidateOutput)
+        } catch (failure: Throwable) {
+            runCatching { created?.close() }
+            throw failure
         } finally {
             options.close()
         }
-
-        inputNames = session.inputNames
-        require("input_ids" in inputNames && "attention_mask" in inputNames) {
-            "ONNX model must expose input_ids and attention_mask inputs."
-        }
-        require(inputNames.all { it in SUPPORTED_INPUTS }) {
-            "ONNX model has unsupported required inputs: " + (inputNames - SUPPORTED_INPUTS).joinToString()
-        }
-        outputName = listOf("sentence_embedding", "sentence_embeddings", "last_hidden_state")
-            .firstOrNull { it in session.outputNames }
-            ?: session.outputNames.firstOrNull()
-            ?: throw IllegalArgumentException("ONNX model does not expose an output tensor.")
     }
 
     fun embed(text: String): List<Int> = embedBatch(listOf(text)).single()
@@ -217,24 +240,27 @@ class OnnxSentenceEmbeddingEngine(
 
         val vectors = when (shape.size) {
             2 -> {
-                val dimension = shape[1].toIntOrNullPositive()
-                require(dimension in 1..MAX_EMBEDDING_DIMENSION) {
-                    "ONNX pooled embedding dimension is outside the supported range."
-                }
+                val dimension = checkedDimension(
+                    shape[1],
+                    "ONNX pooled embedding dimension",
+                    MAX_EMBEDDING_DIMENSION
+                )
                 require(values.limit() >= encoded.size * dimension) { "ONNX embedding output buffer is truncated." }
                 List(encoded.size) { row ->
                     FloatArray(dimension) { column -> values.get(row * dimension + column) }
                 }
             }
             3 -> {
-                val outputSequenceLength = shape[1].toIntOrNullPositive()
-                val dimension = shape[2].toIntOrNullPositive()
-                require(outputSequenceLength in 1..maxSequenceLength) {
-                    "ONNX output sequence length exceeds the configured tokenizer limit."
-                }
-                require(dimension in 1..MAX_EMBEDDING_DIMENSION) {
-                    "ONNX token embedding dimension is outside the supported range."
-                }
+                val outputSequenceLength = checkedDimension(
+                    shape[1],
+                    "ONNX output sequence length",
+                    maxSequenceLength
+                )
+                val dimension = checkedDimension(
+                    shape[2],
+                    "ONNX token embedding dimension",
+                    MAX_EMBEDDING_DIMENSION
+                )
                 val required = encoded.size * outputSequenceLength * dimension
                 require(values.limit() >= required) { "ONNX token embedding output buffer is truncated." }
                 List(encoded.size) { row ->
@@ -274,9 +300,11 @@ class OnnxSentenceEmbeddingEngine(
             return vector.map { ((it / norm) * 127f).toInt().coerceIn(-127, 127) }
         }
 
-        private fun Long.toIntOrNullPositive(): Int? =
-            if (this in 1L..MAX_EMBEDDING_DIMENSION.toLong() * MAX_SEQUENCE_LENGTH_FACTOR) toInt() else null
-
-        private const val MAX_SEQUENCE_LENGTH_FACTOR = 256
+        internal fun checkedDimension(value: Long, label: String, maximum: Int): Int {
+            require(maximum > 0 && value in 1L..maximum.toLong()) {
+                "$label is outside the supported range."
+            }
+            return value.toInt()
+        }
     }
 }

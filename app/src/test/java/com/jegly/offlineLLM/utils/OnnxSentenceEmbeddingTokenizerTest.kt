@@ -44,6 +44,22 @@ class OnnxSentenceEmbeddingTokenizerTest {
     }
 
     @Test
+    fun invalidOnnxOutputDimensionsAreRejectedBeforeAllocation() {
+        assertEquals(
+            128,
+            OnnxSentenceEmbeddingEngine.checkedDimension(128L, "hidden size", 4096)
+        )
+        listOf(0L, -1L, 4097L, Long.MAX_VALUE).forEach { invalid ->
+            assertTrue(
+                "Expected dimension $invalid to be rejected",
+                runCatching {
+                    OnnxSentenceEmbeddingEngine.checkedDimension(invalid, "hidden size", 4096)
+                }.isFailure
+            )
+        }
+    }
+
+    @Test
     fun quantizedVectorsAreNormalizedAndBounded() {
         val vector = OnnxSentenceEmbeddingEngine.quantizeNormalized(floatArrayOf(3f, 4f, 0f))
         assertEquals(3, vector.size)

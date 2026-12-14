@@ -33,8 +33,13 @@ class LocalKnowledgeBase(private val context: Context) {
         val content = DocumentTextExtractor.extract(file) ?: return@withContext
         val parts = chunkText(content).take(MAX_CHUNKS_PER_DOCUMENT)
         val hashed = parts.map(LocalFeatureEmbedding::embed)
+        // Embedding calls and session disposal share one monitor. Without this
+        // lease, ViewModel teardown could close OrtSession while native inference
+        // is still using it, producing intermittent native crashes.
         val semantic = runCatching {
-            semanticEngineOrNull()?.let { engine -> embedAll(engine, parts) }
+            synchronized(semanticEngineLock) {
+                semanticEngineOrNull()?.let { engine -> embedAll(engine, parts) }
+            }
         }.getOrNull()
         val newChunks = parts.mapIndexed { index, part ->
             KnowledgeChunk(
@@ -54,7 +59,9 @@ class LocalKnowledgeBase(private val context: Context) {
     suspend fun search(query: String, limit: Int = 5): List<KnowledgeChunk> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val semanticQuery = runCatching {
-            semanticEngineOrNull()?.embed(query.take(4096))
+            synchronized(semanticEngineLock) {
+                semanticEngineOrNull()?.embed(query.take(4096))
+            }
         }.getOrNull()
         mutex.withLock {
             LocalHybridRetriever.search(
@@ -84,14 +91,19 @@ class LocalKnowledgeBase(private val context: Context) {
     /** Re-embeds all existing document chunks using the imported local ONNX model. */
     suspend fun rebuildSemanticEmbeddings(batchSize: Int = 8): Int = withContext(Dispatchers.IO) {
         require(batchSize in 1..8) { "Semantic embedding batch size must be 1–8." }
-        val engine = semanticEngineOrNull()
-            ?: throw IllegalStateException("Import a compatible ONNX sentence-embedding folder first.")
+        if (synchronized(semanticEngineLock) { semanticEngineOrNull() == null }) {
+            throw IllegalStateException("Import a compatible ONNX sentence-embedding folder first.")
+        }
         mutex.withLock {
             val original = readIndex()
             if (original.isEmpty()) return@withLock 0
             val rebuilt = ArrayList<KnowledgeChunk>(original.size)
             for (batch in original.chunked(batchSize)) {
-                val vectors = engine.embedBatch(batch.map { it.text })
+                val vectors = synchronized(semanticEngineLock) {
+                    val engine = semanticEngineOrNull()
+                        ?: throw IllegalStateException("The ONNX embedding model is no longer available.")
+                    engine.embedBatch(batch.map { it.text })
+                }
                 require(vectors.size == batch.size) { "ONNX engine returned an incomplete embedding batch." }
                 batch.forEachIndexed { index, chunk ->
                     rebuilt += chunk.copy(semanticEmbedding = vectors[index])
