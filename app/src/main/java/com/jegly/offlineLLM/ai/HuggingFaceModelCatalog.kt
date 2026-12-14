@@ -2,6 +2,7 @@ package com.jegly.offlineLLM.ai
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -28,6 +29,7 @@ data class HubModel(
     val revision: String
 )
 
+@Serializable
 data class HubModelFile(
     val repositoryId: String,
     val revision: String,
