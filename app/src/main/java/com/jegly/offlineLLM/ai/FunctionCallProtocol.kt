@@ -196,9 +196,16 @@ object FunctionCallProtocol {
                         "Constrained objects must explicitly set additionalProperties to false."
                     }
                     val optional = properties.keys.filter { it !in required }
+                    val minProperties = schema["minProperties"]?.jsonPrimitive?.content?.toIntOrNull() ?: required.size
+                    val maxProperties = schema["maxProperties"]?.jsonPrimitive?.content?.toIntOrNull() ?: properties.size
+                    require(minProperties in required.size..MAX_PROPERTIES &&
+                        maxProperties in minProperties..properties.size) {
+                        "Grammar-constrained objects support minProperties/maxProperties within their declared property count."
+                    }
                     val total = 1 shl optional.size
-                    val alternatives = (0 until total).map { mask ->
+                    val alternatives = (0 until total).mapNotNull { mask ->
                         val included = required + optional.filterIndexed { index, _ -> (mask and (1 shl index)) != 0 }
+                        if (included.size !in minProperties..maxProperties) return@mapNotNull null
                         val members = properties.entries.filter { it.key in included }.map { entry ->
                             val child = entry.value as? JsonObject ?: error("Property schema must be an object.")
                             val childRule = schemaRule(child, depth + 1)
@@ -235,23 +242,69 @@ object FunctionCallProtocol {
                     }
                     addRule(name, quote("\"") + " json_char{" + min + "," + max + "} " + quote("\""))
                 }
-                "integer" -> {
-                    require(schema.keys.none { it in setOf("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf") }) {
-                        "Numeric range constraints must use enum values in this grammar version."
+                "integer", "number" -> {
+                    val hasNumericBounds = schema.keys.any {
+                        it in setOf("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")
                     }
-                    addRule(name, "integer")
-                }
-                "number" -> {
-                    require(schema.keys.none { it in setOf("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf") }) {
-                        "Numeric range constraints must use enum values in this grammar version."
+                    if (!hasNumericBounds) {
+                        addRule(name, if (schema["type"]?.jsonPrimitive?.contentOrNull == "integer") "integer" else "number")
+                    } else {
+                        val alternatives = boundedNumericLiterals(schema)
+                        require(alternatives.isNotEmpty()) {
+                            "Numeric constraints must describe a non-empty integer-valued range of at most 128 values."
+                        }
+                        addRule(name, alternatives.joinToString(" | ") { quote(it) })
                     }
-                    addRule(name, "number")
                 }
                 "boolean" -> addRule(name, quote("true") + " | " + quote("false"))
                 "null" -> addRule(name, quote("null"))
                 else -> error("Unsupported or missing JSON Schema type.")
             }
             return name
+        }
+
+        /**
+         * Converts a finite integer-valued numeric range into literal grammar alternatives.
+         * This avoids accepting out-of-range values during generation. Open-ended, fractional,
+         * non-finite and very wide ranges are rejected rather than silently weakened.
+         */
+        private fun boundedNumericLiterals(schema: JsonObject): List<String> {
+            val minimum = schema["minimum"]?.jsonPrimitive?.doubleOrNull
+            val maximum = schema["maximum"]?.jsonPrimitive?.doubleOrNull
+            val exclusiveMinimum = schema["exclusiveMinimum"]?.jsonPrimitive?.doubleOrNull
+            val exclusiveMaximum = schema["exclusiveMaximum"]?.jsonPrimitive?.doubleOrNull
+            val multipleOf = schema["multipleOf"]?.jsonPrimitive?.doubleOrNull ?: 1.0
+            require(minimum == null || minimum.isFinite())
+            require(maximum == null || maximum.isFinite())
+            require(exclusiveMinimum == null || exclusiveMinimum.isFinite())
+            require(exclusiveMaximum == null || exclusiveMaximum.isFinite())
+            require(multipleOf.isFinite() && multipleOf > 0.0 && multipleOf % 1.0 == 0.0)
+            require(minimum != null || exclusiveMinimum != null)
+            require(maximum != null || exclusiveMaximum != null)
+
+            val lower = when {
+                minimum != null && exclusiveMinimum != null ->
+                    maxOf(kotlin.math.ceil(minimum).toLong(), kotlin.math.floor(exclusiveMinimum).toLong() + 1L)
+                minimum != null -> kotlin.math.ceil(minimum).toLong()
+                else -> kotlin.math.floor(exclusiveMinimum!!).toLong() + 1L
+            }
+            val upper = when {
+                maximum != null && exclusiveMaximum != null ->
+                    minOf(kotlin.math.floor(maximum).toLong(), kotlin.math.ceil(exclusiveMaximum).toLong() - 1L)
+                maximum != null -> kotlin.math.floor(maximum).toLong()
+                else -> kotlin.math.ceil(exclusiveMaximum!!).toLong() - 1L
+            }
+            require(upper >= lower && upper - lower <= 4096L) {
+                "Numeric range is too wide for bounded grammar generation."
+            }
+            val step = multipleOf.toLong()
+            val first = if (lower % step == 0L) lower else lower + (step - (lower % step))
+            if (first > upper) return emptyList()
+            val count = (upper - first) / step + 1L
+            require(count <= 128L) { "Numeric grammar supports at most 128 values." }
+            return (0 until count.toInt()).map { index ->
+                (first + index.toLong() * step).toString()
+            }
         }
 
         fun render(): String {
