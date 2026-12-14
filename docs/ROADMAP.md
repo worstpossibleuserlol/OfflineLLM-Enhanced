@@ -20,7 +20,9 @@ This roadmap separates source-integrated work from work that still needs native 
 - [x] Serialize native inference load, generation and unload lifecycle operations.
 - [x] Serialize ONNX embedding calls against native session disposal.
 - [x] Close an ONNX session when its imported model fails post-creation validation.
-- [ ] Add stress tests for rapid navigation, repeated load/unload, cancellation and memory pressure.
+- [x] Catch C++ exceptions at JNI boundaries, reject invalid native handles and serialize native load/generate/unload operations.
+- [x] Add bounded repeated-read stress coverage for model compatibility and hybrid retrieval.
+- [ ] Add native lifecycle stress tests for rapid load/unload, cancellation and memory pressure.
 - [ ] Add parser fuzzing, JNI boundary tests and Android instrumentation coverage.
 - [ ] Add dependency/license scanning and reproducible signed-release provenance.
 
@@ -35,8 +37,9 @@ This roadmap separates source-integrated work from work that still needs native 
 - [ ] Hugging Face authentication for private/gated repositories, with secure token storage and explicit scope review.
 - [ ] Model tags, favourites, collections and sidecar association.
 - [ ] Model profiles for context, threads, GPU layers and KV cache.
-- [x] Bounded persistent 20-item download queue with restart-safe partial-download resumption.
-- [ ] Concurrent-download policy and user-visible storage budget management.
+- [x] Bounded persistent 20-item download queue with restart-safe partial-download resumption and idempotent model registration.
+- [x] Serialize downloads through one active queue worker; pause and resume preserve queued metadata and partial bytes.
+- [ ] User-visible storage budget management and optional safe parallel downloads.
 - [ ] Expanded GGUF parser validation and model-format compatibility fixtures.
 
 **Acceptance:** an interrupted download cannot be registered as a valid model; only verified complete files are promoted.
@@ -46,6 +49,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [x] Preserve ARM CPU feature dispatch and optional Vulkan llama.cpp backend.
 - [x] Retry model loading on CPU after GPU-load failure.
 - [x] Record backend and device metadata with generation/benchmark history.
+- [x] Record Android release/API level and detected Vulkan feature version in on-device benchmark history.
+- [ ] Capture GPU driver version and publish a reproducible Mali/Adreno device matrix.
 - [ ] Integrate MLC-LLM as a real Android inference backend with a supported model import/convert path.
 - [ ] Integrate MNN as a real Android inference backend with operator/model-format compatibility reporting.
 - [ ] Introduce a runtime adapter contract only alongside working load/generate/cancel/unload implementations.
@@ -61,7 +66,7 @@ This roadmap separates source-integrated work from work that still needs native 
 - [x] Store bounded benchmark history.
 - [x] Provide conservative model-fit and context/thread guidance.
 - [ ] Collect reproducible Mali and Adreno per-device benchmark results.
-- [ ] Record GPU model, driver, Android version, SoC, model, quantization, context, backend, tokens/sec, memory and thermal state.
+- [ ] Record GPU driver version, measured memory and detailed thermal samples alongside the now-recorded Android/API, Vulkan, SoC, model, context and backend metadata.
 - [ ] Add cold/warm load, prompt processing, generation and sustained thermal test profiles.
 - [ ] Add benchmark comparison/export and regression detection.
 - [ ] Add Mali/Adreno CPU-vs-Vulkan parity and crash regression coverage.
@@ -110,7 +115,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [x] Grammar-constrained function-call output with JSON parsing and validation.
 - [x] Bounded JSON Schema subset with fail-closed handling for unsupported keywords.
 - [x] Whitelisted local tools and user approval before execution.
-- [ ] Broaden schema support only with matching grammar and validator tests.
+- [x] Add bounded finite numeric ranges, object property-count limits, typed additional-property validation and unique-array validation with regression tests.
+- [ ] Broaden schema support beyond the current bounded subset only with matching grammar and validator tests.
 - [x] Bounded local audit of tool approvals/outcomes without storing arguments or results.
 - [ ] Add visible timeouts, cancellation and recovery.
 - [ ] Add response alternatives/compare mode, chat folders, pins and archive.
@@ -127,7 +133,8 @@ This roadmap separates source-integrated work from work that still needs native 
 - [ ] Add instrumented migration tests across supported Android versions.
 - [ ] Add offline-runtime tests with network disabled.
 - [ ] Add memory/thermal tests on low-, mid- and high-tier devices.
-- [ ] Add signed release builds, APK checksums and provenance.
+- [x] Configure CI to run unit tests, build debug and unsigned release APKs, verify the package ID and upload APK artifacts.
+- [ ] Add signed release builds, APK checksums, dependency/license scanning and provenance.
 - [ ] Publish tested runtime/model/device compatibility tables.
 
 **Acceptance:** network activity is limited to a user-initiated feature; no model inference or document processing is sent to a cloud service.
