@@ -60,3 +60,9 @@
 -dontwarn javax.annotation.**
 -dontwarn com.google.auto.value.**
 -dontwarn org.joda.time.**
+
+# PDFBox-Android treats JPEG 2000 support as an optional codec. The app does
+# not bundle JP2ForAndroid, so PDFBox reports unsupported JPX image streams
+# rather than requiring this optional decoder at runtime. Keep this warning
+# scoped to the absent optional decoder; do not suppress broader PDFBox errors.
+-dontwarn com.gemalto.jp2.JP2Decoder
