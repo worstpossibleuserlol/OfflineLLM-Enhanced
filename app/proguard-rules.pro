@@ -1,5 +1,6 @@
+// Modified in worstpossibleuserlol/OfflineLLM; derived from https://github.com/jegly/OfflineLLM under Apache-2.0.
 # Tamper / signature verification — must not be renamed or removed
--keep class com.jegly.offlineLLM.utils.SignatureVerifier { *; }
+-keep class com.worstpossibleuserlol.offlinellm.utils.SignatureVerifier { *; }
 
 # Keep JNI methods
 -keepclasseswithmembernames class * {
@@ -7,8 +8,8 @@
 }
 
 # Keep Room entities and DAOs
--keep class com.jegly.offlineLLM.data.local.entities.** { *; }
--keep class com.jegly.offlineLLM.data.local.dao.** { *; }
+-keep class com.worstpossibleuserlol.offlinellm.data.local.entities.** { *; }
+-keep class com.worstpossibleuserlol.offlinellm.data.local.dao.** { *; }
 
 # Keep Hilt
 -keep class dagger.hilt.** { *; }
@@ -18,7 +19,7 @@
 }
 
 # Keep SmolLM native bridge
--keep class com.jegly.offlineLLM.smollm.** { *; }
+-keep class com.worstpossibleuserlol.offlinellm.smollm.** { *; }
 
 # Keep serialization
 -keepattributes *Annotation*
@@ -28,9 +29,9 @@
 }
 
 # Keep data classes used for JSON export/import
--keep class com.jegly.offlineLLM.data.repository.ExportData { *; }
--keep class com.jegly.offlineLLM.data.repository.ExportedChat { *; }
--keep class com.jegly.offlineLLM.data.repository.ExportedMessage { *; }
+-keep class com.worstpossibleuserlol.offlinellm.data.repository.ExportData { *; }
+-keep class com.worstpossibleuserlol.offlinellm.data.repository.ExportedChat { *; }
+-keep class com.worstpossibleuserlol.offlinellm.data.repository.ExportedMessage { *; }
 
 # Kotlin coroutines
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
@@ -60,9 +61,3 @@
 -dontwarn javax.annotation.**
 -dontwarn com.google.auto.value.**
 -dontwarn org.joda.time.**
-
-# PDFBox-Android treats JPEG 2000 support as an optional codec. The app does
-# not bundle JP2ForAndroid, so PDFBox reports unsupported JPX image streams
-# rather than requiring this optional decoder at runtime. Keep this warning
-# scoped to the absent optional decoder; do not suppress broader PDFBox errors.
--dontwarn com.gemalto.jp2.JP2Decoder
