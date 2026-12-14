@@ -1,11 +1,15 @@
 package com.jegly.offlineLLM.ui.screens
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Application
+import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -132,12 +136,25 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    @SuppressLint("MissingPermission")
     fun startRecording() {
         if (_state.value.isRecording || _state.value.isImporting || _state.value.isTranscribing) return
         if (recordingJob?.isActive == true) return
 
         stopRequested = false
         recordingJob = viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                _state.update {
+                    it.copy(
+                        isRecording = false,
+                        error = "Microphone permission is not granted. Allow microphone access and try again.",
+                        status = null
+                    )
+                }
+                return@launch
+            }
+
             val sampleRate = RECORDING_SAMPLE_RATE
             val minimumBuffer = AudioRecord.getMinBufferSize(
                 sampleRate,
@@ -149,13 +166,24 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
                 return@launch
             }
 
-            val audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minimumBuffer, 8_192)
-            )
+            val audioRecord = try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minimumBuffer, 8_192)
+                )
+            } catch (e: SecurityException) {
+                _state.update {
+                    it.copy(
+                        isRecording = false,
+                        error = "Microphone permission was revoked. Allow microphone access and try again.",
+                        status = null
+                    )
+                }
+                return@launch
+            }
             if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
                 audioRecord.release()
                 _state.update { it.copy(error = "Microphone recorder could not initialize.") }
@@ -231,7 +259,7 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
                     it.copy(
                         isRecording = false,
                         recordingDurationSeconds = 0,
-                        error = e.message ?: "Audio recording failed.",
+                        error = if (e is SecurityException) "Microphone permission was revoked. Allow microphone access and try again." else e.message ?: "Audio recording failed.",
                         status = null
                     )
                 }
