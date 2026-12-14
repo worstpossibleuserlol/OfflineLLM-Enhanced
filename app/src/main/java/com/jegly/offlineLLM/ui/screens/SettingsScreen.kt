@@ -697,6 +697,7 @@ fun SettingsScreen(
                         Text("SoC: ${report.soc}")
                         Text("RAM: ${FileUtils.formatFileSize(report.availableRamBytes)} available / ${FileUtils.formatFileSize(report.totalRamBytes)} total")
                         Text("Vulkan: ${if (report.vulkanSupported) "detected" else "not detected"}${report.vulkanVersion?.let { " (version $it)" } ?: ""}")
+                        Text("Vulkan physical device / raw driver: ${uiState.gpuDriverInfo.ifBlank { "unavailable" }}", style = MaterialTheme.typography.bodySmall)
                         Text("Backend: ${report.gpuBackend}")
                         Text("Thermal state: ${report.thermalStatus}")
                         Text(report.recommendation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
