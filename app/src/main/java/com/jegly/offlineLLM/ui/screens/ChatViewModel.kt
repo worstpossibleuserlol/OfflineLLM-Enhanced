@@ -215,6 +215,17 @@ class ChatViewModel @Inject constructor(
     }
 
 
+    private suspend fun deleteStoredAttachments(attachments: List<StoredAttachment>) {
+        for (attachment in attachments) {
+            try { attachmentStore.delete(attachment) } catch (_: Exception) { }
+            try { knowledgeBase.remove(attachment.id) } catch (_: Exception) { }
+        }
+    }
+
+    private suspend fun deleteMessageAttachments(message: Message) {
+        deleteStoredAttachments(LocalAttachmentStore.decodeAttachments(message.attachmentsJson))
+    }
+
     private fun newConversationSystemPromptKey(): String {
         val activeProfileId = settingsRepository.activeAssistantProfileId
         return if (activeProfileId.isNotBlank() &&
@@ -239,12 +250,14 @@ class ChatViewModel @Inject constructor(
 
     fun clearPendingAttachments() {
         val pending = _uiState.value.pendingAttachments
+        if (pending.isEmpty()) return
+        val pendingIds = pending.mapTo(mutableSetOf()) { it.id }
         viewModelScope.launch {
-            pending.forEach { attachment ->
-                attachmentStore.delete(attachment)
-                knowledgeBase.remove(attachment.id)
+            deleteStoredAttachments(pending)
+            // Keep any attachments added while cleanup was running.
+            _uiState.update { state ->
+                state.copy(pendingAttachments = state.pendingAttachments.filterNot { it.id in pendingIds })
             }
-            _uiState.update { it.copy(pendingAttachments = emptyList()) }
         }
     }
 
@@ -408,6 +421,8 @@ class ChatViewModel @Inject constructor(
                 chatRepository.addMessage(currentConv.id, "assistant", partial)
             }
             _uiState.update { it.copy(isGenerating = false, partialResponse = "") }
+            deleteStoredAttachments(_uiState.value.pendingAttachments)
+            _uiState.update { it.copy(pendingAttachments = emptyList()) }
 
             modelManager.unloadModel()
             _uiState.update { it.copy(contextUsed = 0) }
@@ -455,11 +470,20 @@ class ChatViewModel @Inject constructor(
 
     fun deleteConversation(conversationId: String) {
         viewModelScope.launch {
+            val messages = chatRepository.getMessagesSync(conversationId)
+            messages.forEach { deleteMessageAttachments(it) }
+
+            if (_uiState.value.currentConversation?.id == conversationId) {
+                deleteStoredAttachments(_uiState.value.pendingAttachments)
+                _uiState.update { it.copy(pendingAttachments = emptyList()) }
+            }
+
             chatRepository.deleteConversation(conversationId)
             if (_uiState.value.currentConversation?.id == conversationId) {
+                modelManager.unloadModel()
                 val next = chatRepository.getMostRecentConversation()
-                    ?: chatRepository.createConversation()
-                _uiState.update { it.copy(currentConversation = next) }
+                    ?: chatRepository.createConversation(systemPromptKey = newConversationSystemPromptKey())
+                _uiState.update { it.copy(currentConversation = next, contextUsed = 0) }
                 loadModelForConversation(next)
             }
         }
@@ -467,6 +491,8 @@ class ChatViewModel @Inject constructor(
 
     fun deleteMessage(messageId: String) {
         viewModelScope.launch {
+            val message = chatRepository.getMessage(messageId)
+            if (message != null) deleteMessageAttachments(message)
             chatRepository.deleteMessage(messageId)
         }
     }

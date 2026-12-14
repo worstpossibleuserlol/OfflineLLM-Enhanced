@@ -15,13 +15,13 @@ import java.util.Locale
 @Serializable
 data class KnowledgeChunk(val sourceId: String, val sourceName: String, val ordinal: Int, val text: String)
 
-class LocalKnowledgeBase(context: Context) {
+class LocalKnowledgeBase(private val context: Context) {
     private val indexFile = File(context.filesDir, "knowledge/index-v1.json").apply { parentFile?.mkdirs() }
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun index(attachment: StoredAttachment) = withContext(Dispatchers.IO) {
-        val file = File(indexFile.parentFile?.parentFile, attachment.relativePath)
+        val file = LocalAttachmentStore.fileFor(context, attachment)
         val content = DocumentTextExtractor.extract(file) ?: return@withContext
         val newChunks = chunkText(content).mapIndexed { index, part -> KnowledgeChunk(attachment.id, attachment.displayName, index, part) }
         mutex.withLock { writeIndex(readIndex().filterNot { it.sourceId == attachment.id } + newChunks) }

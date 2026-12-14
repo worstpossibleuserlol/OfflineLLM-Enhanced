@@ -10,6 +10,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -52,6 +53,39 @@ private object PdfBoxRuntime {
 class LocalAttachmentStore(private val context: Context) {
     companion object {
         private const val MAX_ATTACHMENT_BYTES = 200L * 1024L * 1024L
+        private val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+        private val FILE_NAME_PATTERN = Regex("^[A-Za-z0-9._-]{1,120}$")
+        private val attachmentJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+        /** Decode metadata defensively; invalid/legacy JSON must never become a filesystem path. */
+        fun decodeAttachments(rawJson: String): List<StoredAttachment> =
+            runCatching { attachmentJson.decodeFromString<List<StoredAttachment>>(rawJson) }
+                .getOrDefault(emptyList())
+
+        /**
+         * Resolve only files in attachments/<attachment-id>/<safe-name>.
+         * The exact ID-to-folder binding prevents a restored chat backup from
+         * pointing at and deleting another attachment by supplying a path.
+         */
+        fun fileFor(context: Context, attachment: StoredAttachment): File {
+            require(UUID_PATTERN.matches(attachment.id)) { "Invalid attachment ID." }
+            val prefix = "attachments/${attachment.id}/"
+            val normalized = attachment.relativePath.replace('\\\\', '/')
+            require(normalized.startsWith(prefix)) { "Attachment path does not match its ID." }
+            val name = normalized.removePrefix(prefix)
+            require(FILE_NAME_PATTERN.matches(name) && '/' !in name && '\\\\' !in name) {
+                "Invalid attachment filename."
+            }
+
+            val root = File(context.filesDir, "attachments").canonicalFile
+            val idDirectory = File(root, attachment.id).canonicalFile
+            require(idDirectory.name == attachment.id && idDirectory.parentFile == root) {
+                "Attachment directory is outside app storage."
+            }
+            val resolved = File(idDirectory, name).canonicalFile
+            require(resolved.parentFile == idDirectory) { "Attachment path escapes its directory." }
+            return resolved
+        }
     }
 
     init {
@@ -64,8 +98,9 @@ class LocalAttachmentStore(private val context: Context) {
         val safeName = name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         val kind = classify(mime, safeName)
-        val directory = File(context.filesDir, "attachments").apply { mkdirs() }
-        val destination = File(directory, "${UUID.randomUUID()}_${safeName.ifBlank { "file" }}")
+        val attachmentId = UUID.randomUUID().toString()
+        val directory = File(context.filesDir, "attachments/$attachmentId").apply { mkdirs() }
+        val destination = File(directory, safeName.ifBlank { "file" })
         val digest = MessageDigest.getInstance("SHA-256")
         var total = 0L
         try {
@@ -99,20 +134,29 @@ class LocalAttachmentStore(private val context: Context) {
             else -> "Stored locally; no content parser is registered for this file type."
         }
         StoredAttachment(
-            id = UUID.randomUUID().toString(),
+            id = attachmentId,
             displayName = safeName,
             mimeType = mime,
             sizeBytes = total,
             sha256 = digest.digest().joinToString("") { "%02x".format(it) },
-            relativePath = destination.relativeTo(context.filesDir).invariantSeparatorsPath,
+            relativePath = "attachments/$attachmentId/${destination.name}",
             kind = kind,
             details = details,
             isTextIndexed = textIndexed
         )
     }
 
-    fun fileFor(attachment: StoredAttachment) = File(context.filesDir, attachment.relativePath)
-    fun delete(attachment: StoredAttachment) { fileFor(attachment).delete() }
+    fun fileFor(attachment: StoredAttachment): File = fileFor(context, attachment)
+
+    suspend fun delete(attachment: StoredAttachment): Boolean = withContext(Dispatchers.IO) {
+        val file = runCatching { fileFor(attachment) }.getOrNull() ?: return@withContext false
+        val deleted = !file.exists() || file.delete()
+        val parent = file.parentFile
+        if (parent != null && parent.name == attachment.id && parent.list()?.isEmpty() == true) {
+            parent.delete()
+        }
+        deleted
+    }
 
     private fun queryDisplayName(uri: Uri): String? =
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->

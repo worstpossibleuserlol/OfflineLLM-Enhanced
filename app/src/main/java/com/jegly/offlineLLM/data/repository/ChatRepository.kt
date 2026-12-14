@@ -45,6 +45,8 @@ class ChatRepository @Inject constructor(
     // Conversations
     fun getAllConversations(): Flow<List<Conversation>> = conversationDao.getAllConversations()
 
+    suspend fun getAllConversationsSync(): List<Conversation> = conversationDao.getAllConversationsSync()
+
     suspend fun getConversation(id: String): Conversation? = conversationDao.getConversation(id)
 
     suspend fun getMostRecentConversation(): Conversation? = conversationDao.getMostRecent()
@@ -74,6 +76,8 @@ class ChatRepository @Inject constructor(
 
     suspend fun getMessagesSync(conversationId: String): List<Message> =
         messageDao.getMessagesForConversationSync(conversationId)
+
+    suspend fun getMessage(id: String): Message? = messageDao.getMessageById(id)
 
     suspend fun addMessage(conversationId: String, role: String, content: String, tokenCount: Int = 0, attachmentsJson: String = "[]"): Message {
         val message = Message(
@@ -110,21 +114,23 @@ class ChatRepository @Inject constructor(
 
     // Export / Import Meow
     suspend fun exportChatsToJson(): String {
-        val json = Json { prettyPrint = true }
-        val conversations = conversationDao.getAllConversations() // we need sync version
-        val allConvs = mutableListOf<Conversation>()
-        // Use a simple collect approach
-        val count = conversationDao.getCount()
-        if (count == 0) return json.encodeToString(ExportData(chats = emptyList()))
-
-        val exportedChats = mutableListOf<ExportedChat>()
-        // We need sync access for export, get all conversations
-        val convList = getMostRecentConversation()?.let { recent ->
-            // Workaround: get all messages for each conversation
-            listOf(recent) // This will be handled properly in the ViewModel
-        } ?: emptyList()
-
-        return json.encodeToString(ExportData(chats = exportedChats))
+        val exportedChats = conversationDao.getAllConversationsSync().map { conversation ->
+            val messages = messageDao.getMessagesForConversationSync(conversation.id)
+            ExportedChat(
+                title = conversation.title,
+                systemPromptKey = conversation.systemPromptKey,
+                createdAt = conversation.createdAt,
+                messages = messages.map { message ->
+                    ExportedMessage(
+                        role = message.role,
+                        content = message.content,
+                        timestamp = message.timestamp,
+                        attachmentsJson = message.attachmentsJson
+                    )
+                }
+            )
+        }
+        return Json { prettyPrint = true }.encodeToString(ExportData(chats = exportedChats))
     }
 
     suspend fun exportAllChats(): String {

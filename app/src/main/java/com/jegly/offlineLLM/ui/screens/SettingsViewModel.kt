@@ -16,6 +16,8 @@ import com.jegly.offlineLLM.data.repository.ExportedMessage
 import com.jegly.offlineLLM.data.repository.SettingsRepository
 import com.jegly.offlineLLM.ui.theme.ThemeMode
 import com.jegly.offlineLLM.utils.FileUtils
+import com.jegly.offlineLLM.utils.LocalAttachmentStore
+import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,6 +86,8 @@ class SettingsViewModel @Inject constructor(
     private val modelManager: ModelManager,
 ) : AndroidViewModel(application) {
 
+    private val attachmentStore = LocalAttachmentStore(application)
+    private val knowledgeBase = LocalKnowledgeBase(application)
     private val _uiState = MutableStateFlow(loadState())
     val uiState: StateFlow<SettingsUiState> = _uiState
 
@@ -459,9 +463,7 @@ class SettingsViewModel @Inject constructor(
     fun exportChats(uri: Uri) {
         viewModelScope.launch {
             try {
-                val json = Json { prettyPrint = true }
-                val exportData = ExportData(chats = emptyList())
-                val jsonString = json.encodeToString(exportData)
+                val jsonString = withContext(Dispatchers.IO) { chatRepository.exportChatsToJson() }
                 FileUtils.writeTextToUri(application, uri, jsonString)
                 Toast.makeText(application, "Chats exported", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
@@ -492,9 +494,22 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun clearAllChats() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            val conversations = chatRepository.getAllConversationsSync()
+            for (conversation in conversations) {
+                val messages = chatRepository.getMessagesSync(conversation.id)
+                for (message in messages) {
+                    val attachments = LocalAttachmentStore.decodeAttachments(message.attachmentsJson)
+                    for (attachment in attachments) {
+                        try { attachmentStore.delete(attachment) } catch (_: Exception) { }
+                        try { knowledgeBase.remove(attachment.id) } catch (_: Exception) { }
+                    }
+                }
+            }
             chatRepository.deleteAllConversations()
-            Toast.makeText(application, "All chats cleared", Toast.LENGTH_SHORT).show()
+            withContext(Dispatchers.Main) {
+                Toast.makeText(application, "All chats and their local attachments cleared", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 }
