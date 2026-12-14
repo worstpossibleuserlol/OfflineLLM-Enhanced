@@ -82,6 +82,7 @@ data class SettingsUiState(
     val kvCacheQ8: Boolean = false,
     val numThreads: Int = 4,
     val gpuDeviceName: String = "",
+    val gpuDriverInfo: String = "",
     val backendInfo: String = "",
     val isImportingModel: Boolean = false,
     val assistantProfiles: List<AssistantProfile> = emptyList(),
@@ -137,7 +138,10 @@ class SettingsViewModel @Inject constructor(
             val gpuName = modelManager.getGpuDeviceInfo()
             // Same backend registry, already loaded by the call above.
             val backends = modelManager.getBackendInfo()
-            _uiState.update { it.copy(gpuDeviceName = gpuName, backendInfo = backends) }
+            val driverInfo = modelManager.getGpuDriverInfo()
+            _uiState.update {
+                it.copy(gpuDeviceName = gpuName, gpuDriverInfo = driverInfo, backendInfo = backends)
+            }
         }
     }
 
@@ -308,6 +312,8 @@ class SettingsViewModel @Inject constructor(
                     append("Android: ").append(Build.VERSION.RELEASE)
                         .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
                     append("Vulkan feature version: ").append(vulkanVersion).append('\n')
+                    append("Vulkan physical device / raw driver: ")
+                        .append(_uiState.value.gpuDriverInfo.ifBlank { "not available" }).append('\n')
                     append("Thermal state: ").append(runtimeSnapshot.thermalStatus).append('\n')
                     append("RAM at benchmark start: ")
                         .append(runtimeSnapshot.availableRamBytes / (1024L * 1024L))
@@ -329,6 +335,7 @@ class SettingsViewModel @Inject constructor(
                     androidRelease = Build.VERSION.RELEASE,
                     apiLevel = Build.VERSION.SDK_INT,
                     vulkanVersion = vulkanVersion,
+                    gpuDriverInfo = _uiState.value.gpuDriverInfo,
                     modelSha256 = _uiState.value.activeModel?.sha256.orEmpty(),
                     modelSizeBytes = _uiState.value.activeModel?.sizeBytes ?: 0L,
                     contextSize = settingsRepository.contextSize,
