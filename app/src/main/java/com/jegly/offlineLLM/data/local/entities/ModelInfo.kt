@@ -11,6 +11,9 @@ data class ModelInfo(
     val sizeBytes: Long = 0,
     val contextSize: Int = 2048,
     val chatTemplate: String = "",
+    val architecture: String = "",
+    val tensorCount: Long = 0,
+    val sha256: String = "",
     val addedAt: Long = System.currentTimeMillis(),
     val isBundled: Boolean = false
 )

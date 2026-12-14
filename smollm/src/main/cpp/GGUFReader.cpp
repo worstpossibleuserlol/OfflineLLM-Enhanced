@@ -51,6 +51,29 @@ Java_com_jegly_offlineLLM_smollm_GGUFReader_getChatTemplate(JNIEnv* env, jobject
     return env->NewStringUTF(chatTemplate.c_str());
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_jegly_offlineLLM_smollm_GGUFReader_getArchitecture(JNIEnv* env, jobject thiz, jlong nativeHandle) {
+    gguf_context* ggufContext = reinterpret_cast<gguf_context*>(nativeHandle);
+    if (ggufContext == nullptr) {
+        return env->NewStringUTF("");
+    }
+    const int64_t architectureKeyId = gguf_find_key(ggufContext, "general.architecture");
+    if (architectureKeyId == -1) {
+        return env->NewStringUTF("");
+    }
+    const char* architecture = gguf_get_val_str(ggufContext, architectureKeyId);
+    return env->NewStringUTF(architecture == nullptr ? "" : architecture);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_jegly_offlineLLM_smollm_GGUFReader_getTensorCount(JNIEnv* env, jobject thiz, jlong nativeHandle) {
+    gguf_context* ggufContext = reinterpret_cast<gguf_context*>(nativeHandle);
+    if (ggufContext == nullptr) {
+        return 0;
+    }
+    return static_cast<jlong>(gguf_get_n_tensors(ggufContext));
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_jegly_offlineLLM_smollm_GGUFReader_freeGGUFContextNative(JNIEnv* env, jobject thiz, jlong nativeHandle) {
     gguf_context* ggufContext = reinterpret_cast<gguf_context*>(nativeHandle);

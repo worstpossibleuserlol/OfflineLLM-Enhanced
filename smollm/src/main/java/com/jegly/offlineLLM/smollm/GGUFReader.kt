@@ -38,6 +38,13 @@ class GGUFReader : Closeable {
         return chatTemplate.ifEmpty { null }
     }
 
+    fun getArchitecture(): String? {
+        val value = getArchitecture(requireHandle())
+        return value.ifEmpty { null }
+    }
+
+    fun getTensorCount(): Long = getTensorCount(requireHandle()).coerceAtLeast(0L)
+
     override fun close() {
         val handle = nativeHandle
         nativeHandle = 0L
@@ -54,5 +61,7 @@ class GGUFReader : Closeable {
     private external fun getGGUFContextNativeHandle(modelPath: String): Long
     private external fun getContextSize(nativeHandle: Long): Long
     private external fun getChatTemplate(nativeHandle: Long): String
+    private external fun getArchitecture(nativeHandle: Long): String
+    private external fun getTensorCount(nativeHandle: Long): Long
     private external fun freeGGUFContextNative(nativeHandle: Long)
 }

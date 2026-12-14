@@ -24,6 +24,14 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            database.execSQL("ALTER TABLE models ADD COLUMN architecture TEXT NOT NULL DEFAULT ''")
+            database.execSQL("ALTER TABLE models ADD COLUMN tensorCount INTEGER NOT NULL DEFAULT 0")
+            database.execSQL("ALTER TABLE models ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideChatDatabase(@ApplicationContext context: Context): ChatDatabase {
@@ -31,7 +39,7 @@ object DatabaseModule {
             context,
             ChatDatabase::class.java,
             "offlinellm_database"
-        ).addMigrations(MIGRATION_1_2).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 
     @Provides
