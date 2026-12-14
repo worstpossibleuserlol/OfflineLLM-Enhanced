@@ -116,6 +116,16 @@ class SmolLM {
     }
 
     /**
+     * Raw Vulkan physical-device identifiers and driverVersion values.
+     * Driver version encoding is vendor-specific; keep the raw value intact.
+     */
+    fun getVulkanDeviceInfo(): String = try {
+        getVulkanDeviceInfoNative()
+    } catch (_: Throwable) {
+        ""
+    }
+
+    /**
      * Registered ggml backends with their active feature flags, plus the backend
      * devices. The CPU line names the variant actually selected for this device —
      * a phone reporting `DOTPROD MATMUL_INT8` is running the fast quantized-matmul
@@ -229,6 +239,7 @@ class SmolLM {
     private external fun initBackends(nativeLibDir: String)
 
     private external fun getGpuDeviceName(): String
+    private external fun getVulkanDeviceInfoNative(): String
     private external fun getBackendReport(): String
     private external fun setGrammar(modelPtr: Long, grammar: String)
     private external fun addChatMessage(modelPtr: Long, message: String, role: String)
