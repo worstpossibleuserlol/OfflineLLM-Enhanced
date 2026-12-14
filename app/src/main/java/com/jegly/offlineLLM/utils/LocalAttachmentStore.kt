@@ -73,10 +73,10 @@ class LocalAttachmentStore(private val context: Context) {
         internal fun resolveAttachmentFile(filesDir: File, attachment: StoredAttachment): File {
             require(UUID_PATTERN.matches(attachment.id)) { "Invalid attachment ID." }
             val prefix = "attachments/${attachment.id}/"
-            val normalized = attachment.relativePath.replace('\\\\', '/')
+            val normalized = attachment.relativePath.replace('\\', '/')
             require(normalized.startsWith(prefix)) { "Attachment path does not match its ID." }
             val name = normalized.removePrefix(prefix)
-            require(FILE_NAME_PATTERN.matches(name) && '/' !in name && '\\\\' !in name) {
+            require(FILE_NAME_PATTERN.matches(name) && '/' !in name && '\\' !in name) {
                 "Invalid attachment filename."
             }
 
