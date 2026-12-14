@@ -11,6 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -24,6 +27,10 @@ class ModelManager(
     private val inferenceEngine: InferenceEngine,
 ) {
     private val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
+
+    // Serialize only the final duplicate-check/register/rename phase so two
+    // simultaneous imports of the same bytes cannot create duplicate rows.
+    private val modelRegistryMutex = Mutex()
 
     private val _copyProgress = MutableStateFlow(0f)
     val copyProgress: StateFlow<Float> = _copyProgress
@@ -195,12 +202,6 @@ class ModelManager(
 
             val copiedBytes = copyResult.first
             val copiedSha256 = copyResult.second
-            val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
-                ModelImportPolicy.hasSameFingerprint(existing.sha256, copiedSha256)
-            }
-            if (duplicate != null) {
-                throw java.io.IOException("This exact model is already imported as ${duplicate.name}.")
-            }
             if (expectedSize != null && copiedBytes != expectedSize) {
                 throw java.io.IOException(
                     "Import incomplete: copied $copiedBytes of $expectedSize bytes. Check the source file and free storage."
@@ -210,18 +211,27 @@ class ModelManager(
                 throw java.io.IOException("Invalid GGUF file format.")
             }
 
-            val destination = ModelImportPolicy.nextAvailableFile(modelsDir, safeFileName)
-            if (!tempFile.renameTo(destination)) {
-                throw java.io.IOException("Could not finalise imported file.")
-            }
-            committedFile = destination
+            val modelInfo = modelRegistryMutex.withLock {
+                val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
+                    ModelImportPolicy.hasSameFingerprint(existing.sha256, copiedSha256)
+                }
+                if (duplicate != null) {
+                    throw java.io.IOException("This exact model is already imported as ${duplicate.name}.")
+                }
 
-            val modelInfo = try {
-                registerModelIfNeeded(destination, isBundled = false, sha256Override = copiedSha256)
-            } catch (e: Exception) {
-                destination.delete()
-                committedFile = null
-                throw e
+                val destination = ModelImportPolicy.nextAvailableFile(modelsDir, safeFileName)
+                if (!tempFile.renameTo(destination)) {
+                    throw java.io.IOException("Could not finalise imported file.")
+                }
+                committedFile = destination
+
+                try {
+                    registerModelIfNeeded(destination, isBundled = false, sha256Override = copiedSha256)
+                } catch (e: Exception) {
+                    destination.delete()
+                    committedFile = null
+                    throw e
+                }
             }
 
             _copyProgress.value = 1f
@@ -266,18 +276,23 @@ class ModelManager(
             require(candidate.isFile && candidate.length() >= 4L) { "Downloaded model is empty." }
             require(validateGGUF(candidate)) { "Downloaded file failed GGUF header validation." }
             val fingerprint = calculateSha256(candidate)
-            val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
-                ModelImportPolicy.hasSameFingerprint(existing.sha256, fingerprint)
-            }
-            if (duplicate != null && File(duplicate.path).isFile) {
-                // Queue recovery is idempotent: a crash after registration but before
-                // queue removal must not leave the completed item permanently failing.
-                if (File(duplicate.path).canonicalFile != candidate) {
-                    require(candidate.delete()) { "Could not remove the already-imported duplicate download." }
+            modelRegistryMutex.withLock {
+                val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
+                    ModelImportPolicy.hasSameFingerprint(existing.sha256, fingerprint)
                 }
-                return@withContext Result.success(duplicate)
+                if (duplicate != null && File(duplicate.path).isFile) {
+                    // Queue recovery is idempotent: a crash after registration but before
+                    // queue removal must not leave the completed item permanently failing.
+                    if (File(duplicate.path).canonicalFile != candidate) {
+                        require(candidate.delete()) { "Could not remove the already-imported duplicate download." }
+                    }
+                    Result.success(duplicate)
+                } else {
+                    Result.success(registerModelIfNeeded(candidate, isBundled = false, sha256Override = fingerprint))
+                }
             }
-            Result.success(registerModelIfNeeded(candidate, isBundled = false, sha256Override = fingerprint))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -489,11 +504,15 @@ class ModelManager(
     }
 
     private fun getFileNameFromUri(uri: Uri): String? {
-        return context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if (nameIndex >= 0 && cursor.moveToFirst()) {
-                cursor.getString(nameIndex)
-            } else null
+        return try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (nameIndex >= 0 && cursor.moveToFirst()) {
+                    cursor.getString(nameIndex)
+                } else null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 }
