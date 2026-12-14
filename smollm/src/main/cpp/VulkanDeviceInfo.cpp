@@ -37,7 +37,7 @@ std::string apiVersionString(uint32_t version) {
 
 std::string deviceReport(const VkPhysicalDeviceProperties& properties) {
     std::ostringstream value;
-    value << (properties.deviceName[0] != '\\0' ? properties.deviceName : "Unnamed Vulkan device")
+    value << (properties.deviceName[0] != '\0' ? properties.deviceName : "Unnamed Vulkan device")
           << " | vendor=0x" << std::hex << std::setw(4) << std::setfill('0') << properties.vendorID
           << " device=0x" << std::setw(4) << properties.deviceID
           << " driverVersionRaw=0x" << std::setw(8) << properties.driverVersion
@@ -86,7 +86,7 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_getVulkanDeviceInfoNative(JNIEnv* env, j
         for (uint32_t index = 0; index < deviceCount; ++index) {
             VkPhysicalDeviceProperties properties{};
             vkGetPhysicalDeviceProperties(devices[index], &properties);
-            if (index != 0) report << "\\n";
+            if (index != 0) report << "\n";
             report << deviceReport(properties);
         }
 
