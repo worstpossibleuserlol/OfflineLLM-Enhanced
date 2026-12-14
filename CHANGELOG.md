@@ -36,3 +36,5 @@ All entries describe this fork. Upstream release notes belong to [jegly/OfflineL
 - Temporary multimodal JPEG assets are cleaned after inference and after failed/preflight-rejected generation; partial video keyframes are removed on extraction failure.
 
 - Startup attachment maintenance now retains files referenced by saved messages, removes only unreferenced UUID folders older than 24 hours and prunes stale lexical-index chunks.
+
+- Opt-in manual local memory notes: encrypted storage, editable/deletable through Settings, disabled by default, bounded to 20 notes and injected only when enabled.

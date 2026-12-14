@@ -94,3 +94,8 @@ The Android SDK/toolchain setup now completes and Gradle reaches KSP. The first 
 ### Model library metadata
 
 - The model table stores GGUF architecture, tensor count and SHA-256. Existing databases migrate from schema version 2 to 3 with defaults, preserving installed model records. New imports calculate SHA-256 during the original copy pass and read architecture/tensor metadata through a short-lived native GGUF context.
+
+
+### User-controlled local memory
+
+- Manual memory is disabled by default and stored in EncryptedSharedPreferences. Users can add, edit and delete up to 20 notes (60-character titles, 1,200-character note bodies and an 8,000-character total prompt context). Notes are inserted only when the explicit Settings toggle is enabled; no automatic extraction or cloud sync is performed. The prompt marks them as user-authored untrusted context rather than instructions.

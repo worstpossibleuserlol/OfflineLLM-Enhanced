@@ -166,8 +166,9 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [ ] Per-chat temporary system prompt overrides.
 - [ ] Per-message token/context usage details.
 - [ ] Conversation search filters and export selection.
+- [x] User-authored local memory notes with opt-in prompt insertion, encrypted storage, edit/delete and strict context limits.
 - [ ] User-controlled long-chat summaries.
-- [ ] Memory review/edit/delete before persistent memory is introduced.
+- [x] Memory review/edit/delete before persistent memory is introduced.
 
 **Acceptance:** profile and memory changes are inspectable, reversible and correctly scoped.
 

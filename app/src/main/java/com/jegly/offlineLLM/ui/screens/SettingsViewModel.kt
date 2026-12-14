@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.ModelManager
 import com.jegly.offlineLLM.ai.AssistantProfile
 import com.jegly.offlineLLM.ai.AssistantProfileArchiveCodec
+import com.jegly.offlineLLM.ai.LocalMemoryNote
+import com.jegly.offlineLLM.ai.LocalMemoryPolicy
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
 import com.jegly.offlineLLM.data.repository.ChatRepository
 import com.jegly.offlineLLM.data.repository.ExportData
@@ -74,6 +76,8 @@ data class SettingsUiState(
     val isImportingModel: Boolean = false,
     val assistantProfiles: List<AssistantProfile> = emptyList(),
     val activeAssistantProfileId: String = "",
+    val localMemoryEnabled: Boolean = false,
+    val localMemoryNotes: List<LocalMemoryNote> = emptyList(),
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.0f,
     val multimodalProjectorPath: String = "",
@@ -151,6 +155,8 @@ class SettingsViewModel @Inject constructor(
             numThreads = settingsRepository.numThreads,
             assistantProfiles = settingsRepository.assistantProfiles,
             activeAssistantProfileId = settingsRepository.activeAssistantProfileId,
+            localMemoryEnabled = settingsRepository.localMemoryEnabled,
+            localMemoryNotes = settingsRepository.localMemoryNotes,
             ttsSpeechRate = settingsRepository.ttsSpeechRate,
             ttsPitch = settingsRepository.ttsPitch,
             multimodalProjectorPath = settingsRepository.multimodalProjectorPath,
@@ -276,6 +282,54 @@ class SettingsViewModel @Inject constructor(
         val activeId = if (settingsRepository.activeAssistantProfileId == id) "" else settingsRepository.activeAssistantProfileId
         settingsRepository.activeAssistantProfileId = activeId
         _uiState.update { it.copy(assistantProfiles = updated, activeAssistantProfileId = activeId) }
+    }
+
+    fun setLocalMemoryEnabled(enabled: Boolean) {
+        settingsRepository.localMemoryEnabled = enabled
+        _uiState.update { it.copy(localMemoryEnabled = enabled) }
+    }
+
+    fun saveLocalMemoryNote(title: String, content: String, editingId: String? = null) {
+        val validated = LocalMemoryPolicy.validateNote(title, content)
+        if (validated == null) {
+            Toast.makeText(
+                application,
+                "Use a title up to 60 characters and a note up to 1,200 characters.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val current = settingsRepository.localMemoryNotes
+        val existing = editingId?.let { id -> current.find { it.id == id } }
+        if (existing == null && current.size >= LocalMemoryPolicy.MAX_NOTES) {
+            Toast.makeText(application, "Local memory is limited to 20 notes.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val (cleanTitle, cleanContent) = validated
+        val saved = existing?.copy(
+            title = cleanTitle,
+            content = cleanContent,
+            updatedAt = System.currentTimeMillis()
+        ) ?: LocalMemoryNote(title = cleanTitle, content = cleanContent)
+
+        val updated = if (existing == null) current + saved
+        else current.map { if (it.id == saved.id) saved else it }
+
+        if (LocalMemoryPolicy.formatForPrompt(updated).length > LocalMemoryPolicy.MAX_CONTEXT_CHARS) {
+            Toast.makeText(application, "Those notes exceed the 8,000-character memory context limit.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        settingsRepository.localMemoryNotes = updated
+        _uiState.update { it.copy(localMemoryNotes = settingsRepository.localMemoryNotes) }
+    }
+
+    fun deleteLocalMemoryNote(id: String) {
+        val updated = settingsRepository.localMemoryNotes.filterNot { it.id == id }
+        settingsRepository.localMemoryNotes = updated
+        _uiState.update { it.copy(localMemoryNotes = updated) }
     }
 
     fun setTheme(mode: ThemeMode) {
