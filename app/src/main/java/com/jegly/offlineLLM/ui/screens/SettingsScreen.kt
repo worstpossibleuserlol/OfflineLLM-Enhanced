@@ -1,5 +1,7 @@
 package com.jegly.offlineLLM.ui.screens
 
+import com.jegly.offlineLLM.ai.LocalMemoryPolicy
+
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -927,6 +929,127 @@ fun SettingsScreen(
                 Switch(checked = uiState.mathLatexHints, onCheckedChange = { viewModel.setMathLatexHints(it) })
             }
 
+
+            // === LOCAL MEMORY ===
+            SectionHeader("Local Memory")
+            Text(
+                "Manual notes are stored in encrypted settings. Memory is off by default and is only included in prompts when enabled here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Include saved notes in prompts")
+                    Text(
+                        "Only notes you write are stored. Nothing is automatically inferred.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = uiState.localMemoryEnabled,
+                    onCheckedChange = { viewModel.setLocalMemoryEnabled(it) }
+                )
+            }
+            Text(
+                "\${uiState.localMemoryNotes.size}/\${LocalMemoryPolicy.MAX_NOTES} notes · \${LocalMemoryPolicy.MAX_CONTEXT_CHARS} character context limit",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            var showLocalMemoryDialog by remember { mutableStateOf(false) }
+            var editingLocalMemoryId by remember { mutableStateOf<String?>(null) }
+            var localMemoryTitle by rememberSaveable { mutableStateOf("") }
+            var localMemoryContent by rememberSaveable { mutableStateOf("") }
+
+            uiState.localMemoryNotes.forEach { note ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(note.title, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                note.content,
+                                maxLines = 3,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            editingLocalMemoryId = note.id
+                            localMemoryTitle = note.title
+                            localMemoryContent = note.content
+                            showLocalMemoryDialog = true
+                        }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit local memory note")
+                        }
+                        IconButton(onClick = { viewModel.deleteLocalMemoryNote(note.id) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Delete local memory note")
+                        }
+                    }
+                }
+            }
+            Button(
+                enabled = uiState.localMemoryNotes.size < LocalMemoryPolicy.MAX_NOTES,
+                onClick = {
+                    editingLocalMemoryId = null
+                    localMemoryTitle = ""
+                    localMemoryContent = ""
+                    showLocalMemoryDialog = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                Text("Add memory note")
+            }
+            if (showLocalMemoryDialog) {
+                AlertDialog(
+                    onDismissRequest = { showLocalMemoryDialog = false },
+                    title = { Text(if (editingLocalMemoryId == null) "New memory note" else "Edit memory note") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = localMemoryTitle,
+                                onValueChange = { localMemoryTitle = it.take(LocalMemoryPolicy.MAX_TITLE_CHARS + 1) },
+                                label = { Text("Title") },
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = localMemoryContent,
+                                onValueChange = { localMemoryContent = it.take(LocalMemoryPolicy.MAX_NOTE_CHARS + 1) },
+                                label = { Text("Note") },
+                                minLines = 3,
+                                maxLines = 6
+                            )
+                            Text(
+                                "\${localMemoryContent.length}/\${LocalMemoryPolicy.MAX_NOTE_CHARS} characters",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = localMemoryTitle.isNotBlank() && localMemoryContent.isNotBlank(),
+                            onClick = {
+                                viewModel.saveLocalMemoryNote(localMemoryTitle, localMemoryContent, editingLocalMemoryId)
+                                showLocalMemoryDialog = false
+                            }
+                        ) { Text("Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showLocalMemoryDialog = false }) { Text("Cancel") }
+                    }
+                )
+            }
 
             // === VOICE OUTPUT ===
             SectionHeader("Voice Output")
