@@ -60,6 +60,7 @@ class InferenceEngine {
         conversationHistory: List<Pair<String, String>> = emptyList(),
         onSuccess: () -> Unit,
         onError: (Exception) -> Unit,
+        onPerformanceUpdate: (Float) -> Unit = {},
         mediaInputs: List<SmolLM.MediaInput> = emptyList(),
     ) {
         stateLock.withLock {
@@ -155,7 +156,7 @@ class InferenceEngine {
                 return
             }
 
-            generationJob = CoroutineScope(Dispatchers.Default).launch {
+            val launchedJob = CoroutineScope(Dispatchers.Default).launch {
                 try {
                     isGenerating = true
                     val fullResponse = StringBuilder()
@@ -181,10 +182,11 @@ class InferenceEngine {
                             if (tokensSinceLastEmit >= 3) {
                                 tokensSinceLastEmit = 0
                                 val displayResponse = cleanModelOutput(fullResponse.toString(), isFinal = false)
-                                if (displayResponse.isNotBlank() || fullResponse.isEmpty()) {
-                                    withContext(Dispatchers.Main) {
+                                withContext(Dispatchers.Main) {
+                                    if (displayResponse.isNotBlank() || fullResponse.isEmpty()) {
                                         onToken(displayResponse)
                                     }
+                                    onPerformanceUpdate(instance.getResponseGenerationSpeed())
                                 }
                             }
                         }
@@ -222,6 +224,8 @@ class InferenceEngine {
                     generationReserved.set(false)
                 }
             }
+            generationJob = launchedJob
+            launchedJob.invokeOnCompletion { generationReserved.set(false) }
         }
     }
 

@@ -391,6 +391,11 @@ class ChatViewModel @Inject constructor(
                 onToken = { partial ->
                     _uiState.update { it.copy(partialResponse = partial) }
                 },
+                onPerformanceUpdate = { speed ->
+                    _uiState.update {
+                        it.copy(tokensPerSecond = speed.takeIf { value -> value.isFinite() && value >= 0f })
+                    }
+                },
                 onComplete = { result ->
                     viewModelScope.launch {
                         chatRepository.addMessage(
