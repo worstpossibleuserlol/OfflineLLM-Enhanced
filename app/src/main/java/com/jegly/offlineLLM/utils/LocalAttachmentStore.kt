@@ -67,7 +67,10 @@ class LocalAttachmentStore(private val context: Context) {
          * The exact ID-to-folder binding prevents a restored chat backup from
          * pointing at and deleting another attachment by supplying a path.
          */
-        fun fileFor(context: Context, attachment: StoredAttachment): File {
+        fun fileFor(context: Context, attachment: StoredAttachment): File =
+            resolveAttachmentFile(context.filesDir, attachment)
+
+        internal fun resolveAttachmentFile(filesDir: File, attachment: StoredAttachment): File {
             require(UUID_PATTERN.matches(attachment.id)) { "Invalid attachment ID." }
             val prefix = "attachments/${attachment.id}/"
             val normalized = attachment.relativePath.replace('\\\\', '/')
@@ -77,7 +80,11 @@ class LocalAttachmentStore(private val context: Context) {
                 "Invalid attachment filename."
             }
 
-            val root = File(context.filesDir, "attachments").canonicalFile
+            val appFiles = filesDir.canonicalFile
+            val root = File(appFiles, "attachments").canonicalFile
+            require(root.name == "attachments" && root.parentFile == appFiles) {
+                "Attachment root is outside app storage."
+            }
             val idDirectory = File(root, attachment.id).canonicalFile
             require(idDirectory.name == attachment.id && idDirectory.parentFile == root) {
                 "Attachment directory is outside app storage."

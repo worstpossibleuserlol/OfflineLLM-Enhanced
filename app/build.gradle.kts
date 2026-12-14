@@ -131,4 +131,7 @@ dependencies {
 
     // Debug
     debugImplementation(libs.compose.ui.tooling)
+
+    // JVM regression tests for local-data and security-sensitive utilities.
+    testImplementation("junit:junit:4.13.2")
 }
