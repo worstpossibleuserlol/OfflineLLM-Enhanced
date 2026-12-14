@@ -322,6 +322,7 @@ LLMInference::getContextSizeUsed() const {
 
 void
 LLMInference::startCompletion(const char *query) {
+    _stopRequested.store(false, std::memory_order_release);
     if (!_storeChats) {
         _formattedMessages.clear();
         _formattedMessages = std::vector<char>(llama_n_ctx(_ctx));
@@ -397,6 +398,7 @@ void
 LLMInference::startCompletionWithMedia(const char *query,
                                        const std::vector<std::string> &mediaPaths,
                                        const std::vector<std::string> &mediaLabels) {
+    _stopRequested.store(false, std::memory_order_release);
     if (_mtmd == nullptr) {
         throw std::runtime_error("No multimodal projector is loaded. Import a matching .mmproj GGUF in Settings and reload the model.");
     }
@@ -581,6 +583,10 @@ LLMInference::_isValidUtf8(const char *response) {
 
 std::string
 LLMInference::completionLoop() {
+    // Cancellation is signalled from another thread. Never touch response or
+    // conversation buffers here; stopCompletion() finalizes them on this thread.
+    if (_stopRequested.load(std::memory_order_acquire)) return "[EOG]";
+
     uint32_t contextSize = llama_n_ctx(_ctx);
     _nCtxUsed = llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1;
     if (_nCtxUsed + _batch.n_tokens > (int) contextSize) {
@@ -594,7 +600,12 @@ LLMInference::completionLoop() {
         throw std::runtime_error("llama_decode() failed");
     }
 
+    // Prompt decoding cannot always be interrupted inside llama.cpp. Observe a
+    // stop immediately after it returns and before sampling another token.
+    if (_stopRequested.load(std::memory_order_acquire)) return "[EOG]";
+
     _currToken = llama_sampler_sample(_sampler, _ctx, -1);
+    if (_stopRequested.load(std::memory_order_acquire)) return "[EOG]";
     
     // Check if token is EOG or if the text so far contains stop markers
     bool is_eog = llama_vocab_is_eog(llama_model_get_vocab(_model), _currToken);
@@ -644,6 +655,11 @@ LLMInference::completionLoop() {
 }
 
 void
+LLMInference::requestStop() noexcept {
+    _stopRequested.store(true, std::memory_order_release);
+}
+
+void
 LLMInference::stopCompletion() {
     if (_storeChats && !_response.empty()) {
         addChatMessage(_response.c_str(), "assistant");
@@ -651,6 +667,7 @@ LLMInference::stopCompletion() {
     }
     _response.clear();
     _cacheResponseTokens.clear();
+    _stopRequested.store(false, std::memory_order_release);
 }
 
 LLMInference::~LLMInference() {
