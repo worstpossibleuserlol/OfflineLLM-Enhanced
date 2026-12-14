@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   android-build:
-    name: Android unit tests and debug APK build
+    name: Android unit tests, debug APK and release APK
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -82,14 +82,27 @@ jobs:
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Android unit tests and assemble debug APK
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: Run unit tests and build debug and release APKs
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
 
-      - name: Upload debug APK
+      - name: Verify APK package metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          aapt="$ANDROID_HOME/build-tools/37.0.0/aapt"
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
+            "$aapt" dump badging "$apk" | grep -F "package: name='com.jegly.offlineLLM'"
+          done
+
+      - name: Upload debug and unsigned release APKs
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: offlinellm-enhanced-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: offlinellm-enhanced-android-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
