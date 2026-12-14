@@ -78,10 +78,13 @@ class ModelManager(
                 "Bundled model destination escaped the private models directory."
             }
 
-            // A previously copied bundled model is reused only after validating its
-            // GGUF header. A partial/corrupt file from an interrupted old copy is
-            // replaced only after the new staged copy passes validation.
-            if (modelFile.isFile && validateGGUF(modelFile)) {
+            // Reuse this path directly only when the database already identifies it
+            // as the app-owned bundled asset. A user-imported or unregistered file
+            // with the same filename must never be overwritten or reclassified.
+            val existingAtPreferredPath = chatRepository.getModelByPath(modelFile.absolutePath)
+            if (existingAtPreferredPath?.isBundled == true &&
+                modelFile.isFile && validateGGUF(modelFile)
+            ) {
                 val fingerprint = calculateSha256(modelFile)
                 val registeredFile = registerBundledModel(modelFile, fingerprint)
                 _copyProgress.value = 1f
@@ -127,14 +130,8 @@ class ModelManager(
             val fingerprint = digest.digest().joinToString("") { byte ->
                 "%02x".format(byte.toInt() and 0xff)
             }
-            ModelImportPolicy.atomicReplaceStagedFile(staging, modelFile)
+            val registeredFile = publishBundledModel(staging, modelFile, fingerprint)
             stagedFile = null
-            val registeredFile = try {
-                registerBundledModel(modelFile, fingerprint)
-            } catch (e: Exception) {
-                modelFile.delete()
-                throw e
-            }
             _copyProgress.value = 1f
             Result.success(registeredFile)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -438,17 +435,64 @@ class ModelManager(
         modelRegistryMutex.withLock {
             val canonicalFile = file.canonicalFile
             val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
-                ModelImportPolicy.hasSameFingerprint(existing.sha256, sha256) &&
-                    File(existing.path).isFile
+                File(existing.path).isFile &&
+                    ModelImportPolicy.hasSameFingerprint(existing.sha256, sha256)
             }
-            if (duplicate != null && File(duplicate.path).canonicalFile != canonicalFile) {
-                require(file.delete()) { "Could not remove duplicate bundled model bytes." }
-                File(duplicate.path)
+            if (duplicate != null) {
+                // Keep existing user-owned model metadata unchanged, even when it
+                // happens to be the exact same bytes as the bundled asset.
+                File(duplicate.path).canonicalFile
             } else {
-                registerModelIfNeeded(file, isBundled = true, sha256Override = sha256)
-                file
+                val existingAtPath = chatRepository.getModelByPath(canonicalFile.absolutePath)
+                if (existingAtPath != null && !existingAtPath.isBundled) {
+                    canonicalFile
+                } else {
+                    registerModelIfNeeded(canonicalFile, isBundled = true, sha256Override = sha256)
+                    canonicalFile
+                }
             }
         }
+
+    /**
+     * Selects a safe destination, atomically publishes verified bytes, then registers
+     * them under the same mutex used by user imports and Hub downloads. A file or
+     * database row owned by a user is never overwritten by the bundled asset.
+     */
+    private suspend fun publishBundledModel(
+        staging: File,
+        preferredDestination: File,
+        sha256: String
+    ): File = modelRegistryMutex.withLock {
+        val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
+            File(existing.path).isFile &&
+                ModelImportPolicy.hasSameFingerprint(existing.sha256, sha256)
+        }
+        if (duplicate != null) {
+            if (!staging.delete() && staging.exists()) {
+                throw IOException("Could not remove the duplicate staged bundled model.")
+            }
+            return@withLock File(duplicate.path).canonicalFile
+        }
+
+        val preferred = preferredDestination.canonicalFile
+        val existingAtPath = chatRepository.getModelByPath(preferred.absolutePath)
+        val pathIsUserOwned = (preferred.exists() || existingAtPath != null) &&
+            existingAtPath?.isBundled != true
+        val destination = if (pathIsUserOwned) {
+            ModelImportPolicy.nextAvailableFile(modelsDir, preferred.name)
+        } else {
+            preferred
+        }
+
+        ModelImportPolicy.atomicReplaceStagedFile(staging, destination)
+        try {
+            registerModelIfNeeded(destination, isBundled = true, sha256Override = sha256)
+            destination.canonicalFile
+        } catch (failure: Exception) {
+            destination.delete()
+            throw failure
+        }
+    }
 
     private suspend fun registerModelIfNeeded(
         file: File,
