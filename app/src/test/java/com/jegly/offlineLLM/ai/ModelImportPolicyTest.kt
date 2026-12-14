@@ -43,4 +43,13 @@ class ModelImportPolicyTest {
     fun refusesUnsanitizedDestinationName() {
         ModelImportPolicy.nextAvailableFile(temporaryFolder.root, "../outside.gguf")
     }
+
+    @Test
+    fun comparesOnlyValidSha256Fingerprints() {
+        val hash = "a".repeat(64)
+        assertTrue(ModelImportPolicy.hasSameFingerprint(hash, hash.uppercase()))
+        assertFalse(ModelImportPolicy.hasSameFingerprint("", hash))
+        assertFalse(ModelImportPolicy.hasSameFingerprint("not-a-hash", hash))
+        assertFalse(ModelImportPolicy.hasSameFingerprint(hash, "b".repeat(63)))
+    }
 }

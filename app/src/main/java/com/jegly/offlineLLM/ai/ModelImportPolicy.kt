@@ -40,4 +40,13 @@ object ModelImportPolicy {
         }
         return candidate
     }
+
+
+    /** Fingerprints are SHA-256 hex strings; blank or malformed metadata is never a match. */
+    fun hasSameFingerprint(existingSha256: String, candidateSha256: String): Boolean {
+        val valid = Regex("(?i)^[0-9a-f]{64}$")
+        return valid.matches(existingSha256) &&
+            valid.matches(candidateSha256) &&
+            existingSha256.equals(candidateSha256, ignoreCase = true)
+    }
 }

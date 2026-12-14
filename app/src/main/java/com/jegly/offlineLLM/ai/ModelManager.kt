@@ -133,6 +133,12 @@ class ModelManager(
 
             val copiedBytes = copyResult.first
             val copiedSha256 = copyResult.second
+            val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
+                ModelImportPolicy.hasSameFingerprint(existing.sha256, copiedSha256)
+            }
+            if (duplicate != null) {
+                throw java.io.IOException("This exact model is already imported as ${duplicate.name}.")
+            }
             if (expectedSize != null && copiedBytes != expectedSize) {
                 throw java.io.IOException(
                     "Import incomplete: copied $copiedBytes of $expectedSize bytes. Check the source file and free storage."

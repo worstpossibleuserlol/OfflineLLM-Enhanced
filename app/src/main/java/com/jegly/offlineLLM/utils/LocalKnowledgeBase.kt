@@ -10,7 +10,6 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.util.Locale
 
 @Serializable
 data class KnowledgeChunk(val sourceId: String, val sourceName: String, val ordinal: Int, val text: String)
@@ -35,23 +34,9 @@ class LocalKnowledgeBase(private val context: Context) {
     }
 
     suspend fun search(query: String, limit: Int = 5): List<KnowledgeChunk> = withContext(Dispatchers.IO) {
-        val terms = tokenize(query).distinct()
-        if (terms.isEmpty()) return@withContext emptyList()
+        if (query.isBlank()) return@withContext emptyList()
         mutex.withLock {
-            val chunks = readIndex()
-            val documentFrequency = terms.associateWith { term -> chunks.count { tokenize(it.text).contains(term) }.coerceAtLeast(1) }
-            chunks.mapNotNull { chunk ->
-                val words = tokenize(chunk.text)
-                if (words.isEmpty()) return@mapNotNull null
-                val score = terms.sumOf { term ->
-                    val count = words.count { it == term }
-                    if (count == 0) 0.0 else {
-                        val idf = kotlin.math.ln(1.0 + chunks.size.toDouble() / documentFrequency.getValue(term).toDouble())
-                        idf * (count * 2.2) / (count + 1.2 * (0.25 + 0.75 * words.size / 180.0))
-                    }
-                }
-                if (score <= 0.0) null else chunk to score
-            }.sortedByDescending { it.second }.take(limit.coerceIn(1, 10)).map { it.first }
+            LocalLexicalRanker.search(query.take(4096), readIndex(), limit)
         }
     }
 
@@ -111,6 +96,4 @@ class LocalKnowledgeBase(private val context: Context) {
         return chunks.filter { it.isNotBlank() }
     }
 
-    private fun tokenize(text: String): List<String> =
-        Regex("[\\p{L}\\p{N}_]{2,}").findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
 }
