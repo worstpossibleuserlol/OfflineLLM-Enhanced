@@ -1,9 +1,12 @@
 package com.jegly.offlineLLM.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,6 +69,12 @@ fun SpeechStudioScreen(
         }
     }
 
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) viewModel.startRecording()
+    }
+
     val whisperModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let(viewModel::importWhisperModel)
     }
@@ -125,6 +134,38 @@ fun SpeechStudioScreen(
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Import PCM16 WAV audio") }
 
+            Button(
+                onClick = {
+                    if (state.isRecording) {
+                        viewModel.stopRecording()
+                    } else if (
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        viewModel.startRecording()
+                    } else {
+                        microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                },
+                enabled = !state.isImporting && !state.isTranscribing,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (state.isRecording) {
+                        "Stop recording · " + state.recordingDurationSeconds + "s"
+                    } else {
+                        "Record 16 kHz audio"
+                    }
+                )
+            }
+            if (state.isRecording) {
+                Text(
+                    "Recording locally. The microphone is active until you press Stop.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
             OutlinedTextField(
                 value = language,
                 onValueChange = { value ->
@@ -136,7 +177,7 @@ fun SpeechStudioScreen(
             )
             Button(
                 onClick = { viewModel.transcribe(language) },
-                enabled = state.whisperModelReady && state.audioFileReady && !state.isTranscribing,
+                enabled = state.whisperModelReady && state.audioFileReady && !state.isTranscribing && !state.isRecording,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (state.isTranscribing) "Transcribing…" else "Transcribe offline") }
 
@@ -211,7 +252,7 @@ fun SpeechStudioScreen(
                 }
             }
 
-            if (state.isImporting || state.isTranscribing || state.isSynthesizing) {
+            if (state.isImporting || state.isTranscribing || state.isSynthesizing || state.isRecording) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 CircularProgressIndicator()
             }

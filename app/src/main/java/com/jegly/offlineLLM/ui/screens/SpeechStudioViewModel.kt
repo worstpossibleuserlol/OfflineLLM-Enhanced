@@ -232,11 +232,9 @@ class SpeechStudioViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun stopRecording() {
+        // Let the current blocking read return its final PCM block. The recording
+        // coroutine writes the WAV header and stops/releases AudioRecord itself.
         stopRequested = true
-        val activeRecorder = recorder
-        if (activeRecorder != null && activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-            runCatching { activeRecorder.stop() }
-        }
     }
 
     private fun writeWavHeader(output: RandomAccessFile, dataBytes: Long, sampleRate: Int) {
