@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -115,6 +116,7 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     var runtimeReport by remember { mutableStateOf<DeviceRuntimeReport?>(null) }
     var recentBenchmarks by remember { mutableStateOf<List<GenerationSample>>(emptyList()) }
     var latestCrashReport by remember { mutableStateOf<String?>(null) }
@@ -533,7 +535,7 @@ fun SettingsScreen(
                             Text(
                                 record.backend + " · " + java.text.SimpleDateFormat(
                                     "yyyy-MM-dd HH:mm",
-                                    java.util.Locale.getDefault()
+                                    configuration.locales[0] ?: java.util.Locale.ROOT
                                 ).format(java.util.Date(record.timestampMillis)),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
