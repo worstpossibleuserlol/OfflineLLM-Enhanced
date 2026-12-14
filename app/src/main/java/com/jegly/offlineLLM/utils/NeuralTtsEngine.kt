@@ -5,6 +5,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
+import java.util.UUID
 
 object NeuralTtsModelPolicy {
     data class ModelFiles(
@@ -61,10 +62,13 @@ object NeuralTtsEngine {
         val modelFiles = NeuralTtsModelPolicy.inspect(modelDirectory)
         val outputRoot = outputFile.parentFile?.canonicalFile
             ?: throw IllegalArgumentException("TTS output must have a parent directory.")
+        require(outputFile.name.isNotBlank()) { "TTS output filename is missing." }
         require(outputFile.canonicalFile.parentFile == outputRoot) {
             "TTS output path must not contain a directory traversal."
         }
-        outputRoot.mkdirs()
+        if (!outputRoot.isDirectory && !outputRoot.mkdirs()) {
+            throw IllegalStateException("Could not create the TTS output directory.")
+        }
 
         val config = OfflineTtsConfig(
             model = OfflineTtsModelConfig(
@@ -78,18 +82,23 @@ object NeuralTtsEngine {
             )
         )
         val engine = OfflineTts(config = config)
+        var stagedFile: File? = null
         try {
             val audio = engine.generate(text = text, speed = speed)
             require(audio.samples.isNotEmpty()) { "Neural TTS returned no audio samples." }
             require(audio.sampleRate in 8_000..96_000) { "Neural TTS returned an unsupported sample rate." }
-            if (outputFile.exists() && !outputFile.delete()) {
-                throw IllegalStateException("Could not replace the previous synthesized audio.")
-            }
-            require(audio.save(outputFile.absolutePath) && outputFile.isFile && outputFile.length() > 44L) {
+
+            // Keep the old output intact until the new WAV is complete and validated.
+            // A unique sibling file also makes replacement safe when synthesis fails
+            // or two calls happen to target the same filename.
+            val temporary = File(outputRoot, ".${outputFile.name}.${UUID.randomUUID()}.pending")
+            stagedFile = temporary
+            check(audio.save(temporary.absolutePath) && temporary.isFile && temporary.length() > 44L) {
                 "Neural TTS could not write a valid WAV output."
             }
-            return outputFile
+            return AtomicFilePublisher.publish(temporary, outputFile)
         } finally {
+            stagedFile?.let { runCatching { it.delete() } }
             engine.release()
         }
     }
