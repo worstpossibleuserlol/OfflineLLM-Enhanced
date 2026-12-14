@@ -21,6 +21,8 @@ import com.jegly.offlineLLM.data.repository.SettingsRepository
 import com.jegly.offlineLLM.ui.theme.ThemeMode
 import com.jegly.offlineLLM.utils.FileUtils
 import com.jegly.offlineLLM.utils.LocalAttachmentStore
+import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryStore
+import com.jegly.offlineLLM.utils.DeviceBenchmarkRecord
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +86,7 @@ data class SettingsUiState(
     val multimodalProjectorPath: String = "",
     val isBenchmarkRunning: Boolean = false,
     val benchmarkResult: String? = null,
+    val benchmarkHistory: List<DeviceBenchmarkRecord> = emptyList(),
 )
 
 @HiltViewModel
@@ -96,7 +99,8 @@ class SettingsViewModel @Inject constructor(
 
     private val attachmentStore = LocalAttachmentStore(application)
     private val knowledgeBase = LocalKnowledgeBase(application)
-    private val _uiState = MutableStateFlow(loadState())
+    private val benchmarkHistoryStore = DeviceBenchmarkHistoryStore(application)
+    private val _uiState = MutableStateFlow(loadState().copy(benchmarkHistory = benchmarkHistoryStore.load()))
     val uiState: StateFlow<SettingsUiState> = _uiState
 
     init {
@@ -257,7 +261,29 @@ class SettingsViewModel @Inject constructor(
                     append(nativeResult)
                     append("\n\nThis is a measurement from this device and selected backend, not a cross-device ranking.")
                 }
-                _uiState.update { it.copy(isBenchmarkRunning = false, benchmarkResult = report) }
+                val record = DeviceBenchmarkRecord(
+                    timestampMillis = System.currentTimeMillis(),
+                    manufacturer = Build.MANUFACTURER,
+                    deviceModel = Build.MODEL,
+                    soc = soc,
+                    modelName = _uiState.value.activeModel?.name ?: "Unknown",
+                    gpu = _uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" },
+                    backend = _uiState.value.backendInfo.ifBlank { "Unavailable" },
+                    promptTokens = 128,
+                    generationTokens = 32,
+                    repetitions = 2,
+                    nativeResult = nativeResult
+                )
+                val updatedHistory = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    benchmarkHistoryStore.append(record)
+                }
+                _uiState.update {
+                    it.copy(
+                        isBenchmarkRunning = false,
+                        benchmarkResult = report,
+                        benchmarkHistory = updatedHistory
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(

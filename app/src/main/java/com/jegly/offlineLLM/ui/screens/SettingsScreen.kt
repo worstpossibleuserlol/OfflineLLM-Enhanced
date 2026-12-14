@@ -453,6 +453,40 @@ fun SettingsScreen(
                 }
             }
 
+            if (uiState.benchmarkHistory.isNotEmpty()) {
+                Text("Recent device benchmark history", style = MaterialTheme.typography.titleSmall)
+                uiState.benchmarkHistory.takeLast(5).asReversed().forEach { record ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                record.manufacturer + " " + record.deviceModel + " · " + record.soc,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                record.modelName + " · " + record.gpu,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                record.backend + " · " + java.text.SimpleDateFormat(
+                                    "yyyy-MM-dd HH:mm",
+                                    java.util.Locale.getDefault()
+                                ).format(java.util.Date(record.timestampMillis)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                record.nativeResult,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             Button(onClick = { importModelLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.FileOpen, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                 Text("Import GGUF Model")
