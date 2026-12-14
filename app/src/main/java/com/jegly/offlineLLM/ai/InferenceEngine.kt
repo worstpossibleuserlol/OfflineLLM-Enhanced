@@ -28,6 +28,11 @@ class InferenceEngine {
 
     val isModelLoaded = AtomicBoolean(false)
 
+    // Reserve the native context before launching the coroutine. Without this guard,
+    // two rapid send actions could cancel one coroutine and enter the same JNI model
+    // instance concurrently while the first completion loop is still unwinding.
+    private val generationReserved = AtomicBoolean(false)
+
     @Volatile
     var isGenerating = false
         private set
@@ -142,7 +147,13 @@ class InferenceEngine {
                 return
             }
 
-            generationJob?.cancel()
+            if (!generationReserved.compareAndSet(false, true)) {
+                mediaInputs.filter { it.deleteAfterUse }.forEach { media ->
+                    runCatching { File(media.path).delete() }
+                }
+                onError(IllegalStateException("A response is already active. Stop the current response before starting another."))
+                return
+            }
 
             generationJob = CoroutineScope(Dispatchers.Default).launch {
                 try {
@@ -208,6 +219,7 @@ class InferenceEngine {
                     mediaInputs.filter { it.deleteAfterUse }.forEach { media ->
                         runCatching { File(media.path).delete() }
                     }
+                    generationReserved.set(false)
                 }
             }
         }

@@ -77,6 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jegly.offlineLLM.ai.SystemPrompts
+import com.jegly.offlineLLM.ai.ModelCompatibilityAdvisor
+import com.jegly.offlineLLM.ai.ModelFitInput
 import com.jegly.offlineLLM.ui.theme.AppFont
 import com.jegly.offlineLLM.ui.theme.CatppuccinAccent
 import com.jegly.offlineLLM.ui.theme.CatppuccinFlavor
@@ -571,6 +573,63 @@ fun SettingsScreen(
                             }
                         } else {
                             Text("Benchmark history will appear after this app completes a generation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            uiState.activeModel?.let { activeModel ->
+                runtimeReport?.let { report ->
+                    val fit = ModelCompatibilityAdvisor.assess(
+                        ModelFitInput(
+                            modelSizeBytes = activeModel.sizeBytes,
+                            modelContextSize = activeModel.contextSize,
+                            availableRamBytes = report.availableRamBytes,
+                            totalRamBytes = report.totalRamBytes,
+                            supportedAbis = report.supportedAbis,
+                            vulkanSupported = report.vulkanSupported,
+                            gpuEnabled = uiState.useGpu,
+                            gpuBackend = uiState.gpuDeviceName,
+                            thermalStatus = report.thermalStatus,
+                        )
+                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Active model compatibility", style = MaterialTheme.typography.titleSmall)
+                            Text("${activeModel.name} · ${fit.level.label}")
+                            Text(
+                                "Estimated full-weight working set: ${FileUtils.formatFileSize(fit.estimatedWorkingSetBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                "Suggested starting context: ${fit.recommendedContextSize} tokens",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            fit.recommendations.forEach { note ->
+                                Text(
+                                    "• $note",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                "Estimate only, not a compatibility guarantee. Memory-mapped weights may use less resident RAM; KV cache, model architecture and GPU allocations vary.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (uiState.contextSize != fit.recommendedContextSize) {
+                                TextButton(onClick = { viewModel.setContextSize(fit.recommendedContextSize) }) {
+                                    Text("Apply suggested context")
+                                }
+                            }
                         }
                     }
                 }
