@@ -558,6 +558,22 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun branchFromMessage(messageId: String) {
+        val conversation = _uiState.value.currentConversation ?: return
+        viewModelScope.launch {
+            try {
+                val branch = chatRepository.branchConversationAtMessage(conversation.id, messageId)
+                if (branch == null) {
+                    _uiState.update { it.copy(errorMessage = "Could not create a branch from that message.") }
+                } else {
+                    switchConversation(branch)
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = "Could not create chat branch: " + (e.message ?: "unknown error")) }
+            }
+        }
+    }
+
     fun renameConversation(conversationId: String, newTitle: String) {
         if (newTitle.isBlank()) return
         viewModelScope.launch {

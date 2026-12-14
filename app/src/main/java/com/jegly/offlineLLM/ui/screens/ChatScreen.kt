@@ -466,18 +466,26 @@ fun ChatScreen(
         }
     }
 
-    // Delete message dialog
+    // Long-press message actions
     if (deleteTarget != null) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete Message") },
-            text = { Text("Delete this message?") },
+            title = { Text("Message Actions") },
+            text = { Text("Start a separate conversation from this point, or delete this message?") },
             confirmButton = {
-                TextButton(onClick = {
-                    deleteTarget?.let { viewModel.deleteMessage(it.id) }
-                    deleteTarget = null
-                }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        deleteTarget?.let { viewModel.branchFromMessage(it.id) }
+                        deleteTarget = null
+                    }) {
+                        Text("Branch")
+                    }
+                    TextButton(onClick = {
+                        deleteTarget?.let { viewModel.deleteMessage(it.id) }
+                        deleteTarget = null
+                    }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
             dismissButton = {

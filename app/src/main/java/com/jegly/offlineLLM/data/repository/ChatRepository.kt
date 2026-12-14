@@ -110,6 +110,47 @@ class ChatRepository @Inject constructor(
 
     suspend fun deleteMessage(id: String) = messageDao.delete(id)
 
+    /**
+     * Creates a separate conversation containing the selected message and its history.
+     * Attachment bytes are deliberately not shared between chats; copied messages carry
+     * a visible note where the original message referenced files.
+     */
+    suspend fun branchConversationAtMessage(conversationId: String, messageId: String): Conversation? =
+        database.withTransaction {
+            val source = conversationDao.getConversation(conversationId) ?: return@withTransaction null
+            val messages = messageDao.getMessagesForConversationSync(conversationId)
+            val endIndex = messages.indexOfFirst { it.id == messageId }
+            if (endIndex < 0) return@withTransaction null
+
+            val copiedMessages = messages.take(endIndex + 1)
+            val now = System.currentTimeMillis()
+            val branchId = java.util.UUID.randomUUID().toString()
+            val branch = source.copy(
+                id = branchId,
+                title = (source.title + " · Branch").take(MAX_TITLE_CHARS),
+                createdAt = now,
+                updatedAt = now,
+                messageCount = copiedMessages.size
+            )
+            conversationDao.insert(branch)
+
+            copiedMessages.forEach { message ->
+                val hasAttachments = message.attachmentsJson.isNotBlank() && message.attachmentsJson != "[]"
+                val content = if (hasAttachments) {
+                    message.content + "\n\n[Attachments from the original chat were not copied into this branch. Reattach them before asking about their contents.]"
+                } else message.content
+                messageDao.insert(
+                    message.copy(
+                        id = java.util.UUID.randomUUID().toString(),
+                        conversationId = branchId,
+                        content = content,
+                        attachmentsJson = "[]"
+                    )
+                )
+            }
+            branch
+        }
+
     suspend fun deleteAllMessagesForConversation(conversationId: String) =
         messageDao.deleteAllForConversation(conversationId)
 
