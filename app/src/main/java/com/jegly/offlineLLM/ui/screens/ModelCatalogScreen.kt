@@ -112,6 +112,13 @@ fun ModelCatalogScreen(
             }
 
             if (state.isSearching || state.isLoadingFiles) CircularProgressIndicator()
+            if (state.models.isEmpty() && !state.isSearching && state.error == null && state.status == null) {
+                Text(
+                    "Search only starts when you tap Search. No catalogue request is made automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             state.status?.let {
                 Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
