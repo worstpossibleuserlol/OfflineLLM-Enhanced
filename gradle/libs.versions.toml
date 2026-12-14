@@ -1,8 +1,9 @@
 [versions]
 agp = "9.5.3"
-# Kotlin stays on the 2.3 series: KSP has no 2.4.x release yet and Hilt/Room
-# annotation processing runs through KSP.
+# Kotlin 2.5 / KSP 2.3.15; Hilt's shaded metadata reader needs the matching
+# kotlin-metadata-jvm parser on the KSP processor classpath.
 kotlin = "2.5.0"
+kotlin-metadata = "2.5.0"
 ksp = "2.3.15"
 compose-bom = "2026.12.00"
 activity-compose = "1.13.0"
@@ -69,6 +70,7 @@ core-splashscreen = { group = "androidx.core", name = "core-splashscreen", versi
 
 # Serialization
 serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
+kotlin-metadata-jvm = { group = "org.jetbrains.kotlin", name = "kotlin-metadata-jvm", version.ref = "kotlin-metadata" }
 
 # Markdown
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3", version.ref = "markdown-renderer" }

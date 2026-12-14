@@ -1,7 +1,4 @@
 #include "LLMInference.h"
-#include "mtmd-helper.h"
-#include <memory>
-#include <cstring>
 #include <android/log.h>
 #include <cstring>
 #include <iomanip>
@@ -95,8 +92,7 @@ void
 LLMInference::loadModel(const char *model_path, float minP, float temperature, float topP, int topK,
                         float repeatPenalty, bool storeChats, long contextSize,
                         const char *chatTemplate, int nThreads, bool useMmap, bool useMlock,
-                        int nGpuLayers, int nThreadsBatch, bool kvCacheQ8,
-                        const char *mmprojPath) {
+                        int nGpuLayers, int nThreadsBatch, bool kvCacheQ8) {
     _lastErrorLog.clear();
     llama_log_set(_logCallback, nullptr);
 
@@ -189,26 +185,31 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
         throw std::runtime_error("llama_new_context_with_model() returned null: " + reason);
     }
 
-    if (mmprojPath != nullptr && mmprojPath[0] != '\0') {
-        mtmd_context_params mtmdParams = mtmd_context_params_default();
-        mtmdParams.use_gpu = nGpuLayers > 0;
-        mtmdParams.n_threads = (nThreadsBatch > 0) ? nThreadsBatch : nThreads;
-        mtmdParams.print_timings = false;
-        _mtmd = mtmd_init_from_file(mmprojPath, _model, mtmdParams);
-        if (_mtmd == nullptr) {
-            throw std::runtime_error("Could not load the selected .mmproj file. Verify that it matches this text model.");
-        }
-        LOGi("multimodal projector loaded: vision=%d audio=%d",
-             mtmd_support_vision(_mtmd), mtmd_support_audio(_mtmd));
+    llama_sampler_chain_params sampler_params = llama_sampler_chain_default_params();
+    sampler_params.no_perf = true;
+    _sampler = llama_sampler_chain_init(sampler_params);
+
+    if (repeatPenalty > 1.0f) {
+        // n_vocab is a new leading argument on this sampler upstream.
+        const int32_t nVocab = llama_vocab_n_tokens(llama_model_get_vocab(_model));
+        llama_sampler_chain_add(_sampler,
+                                llama_sampler_init_penalties(nVocab, 256, repeatPenalty, 0.0f, 0.0f));
     }
 
-    _temperature = temperature;
-    _topP = topP;
-    _minP = minP;
-    _repeatPenalty = repeatPenalty;
-    _topK = topK;
-    setGrammar("");
+    if (topK > 0) {
+        llama_sampler_chain_add(_sampler, llama_sampler_init_top_k(topK));
+    }
 
+    if (topP < 1.0f) {
+        llama_sampler_chain_add(_sampler, llama_sampler_init_top_p(topP, 1));
+    }
+
+    if (minP > 0.0f) {
+        llama_sampler_chain_add(_sampler, llama_sampler_init_min_p(minP, 1));
+    }
+
+    llama_sampler_chain_add(_sampler, llama_sampler_init_temp(temperature));
+    llama_sampler_chain_add(_sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     _formattedMessages = std::vector<char>(llama_n_ctx(_ctx));
     _messages.clear();
@@ -247,53 +248,6 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
 }
 
 void
-LLMInference::setGrammar(const char * grammar) {
-    if (_model == nullptr) {
-        throw std::runtime_error("Cannot configure constrained decoding before loading a model.");
-    }
-    if (_sampler != nullptr) {
-        llama_sampler_free(_sampler);
-        _sampler = nullptr;
-    }
-
-    llama_sampler_chain_params samplerParams = llama_sampler_chain_default_params();
-    samplerParams.no_perf = true;
-    _sampler = llama_sampler_chain_init(samplerParams);
-    if (_sampler == nullptr) {
-        throw std::runtime_error("Could not create the llama.cpp sampler chain.");
-    }
-
-    const llama_vocab * vocab = llama_model_get_vocab(_model);
-    if (_repeatPenalty > 1.0f) {
-        const int32_t vocabSize = llama_vocab_n_tokens(vocab);
-        llama_sampler_chain_add(
-            _sampler,
-            llama_sampler_init_penalties(vocabSize, 256, _repeatPenalty, 0.0f, 0.0f)
-        );
-    }
-    if (_topK > 0) {
-        llama_sampler_chain_add(_sampler, llama_sampler_init_top_k(_topK));
-    }
-    if (_topP < 1.0f) {
-        llama_sampler_chain_add(_sampler, llama_sampler_init_top_p(_topP, 1));
-    }
-    if (_minP > 0.0f) {
-        llama_sampler_chain_add(_sampler, llama_sampler_init_min_p(_minP, 1));
-    }
-    if (grammar != nullptr && grammar[0] != '\0') {
-        llama_sampler * grammarSampler = llama_sampler_init_grammar(vocab, grammar, "root");
-        if (grammarSampler == nullptr) {
-            llama_sampler_free(_sampler);
-            _sampler = nullptr;
-            throw std::runtime_error("The supplied GBNF grammar is invalid.");
-        }
-        llama_sampler_chain_add(_sampler, grammarSampler);
-    }
-    llama_sampler_chain_add(_sampler, llama_sampler_init_temp(_temperature));
-    llama_sampler_chain_add(_sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-}
-
-void
 LLMInference::_updatePrevLen() {
     int len = llama_chat_apply_template(_chatTemplate, _messages.data(), _messages.size(), false,
                                         nullptr, 0);
@@ -322,7 +276,6 @@ LLMInference::getContextSizeUsed() const {
 
 void
 LLMInference::startCompletion(const char *query) {
-    _stopRequested.store(false, std::memory_order_release);
     if (!_storeChats) {
         _formattedMessages.clear();
         _formattedMessages = std::vector<char>(llama_n_ctx(_ctx));
@@ -393,164 +346,6 @@ LLMInference::startCompletion(const char *query) {
          _promptTokens.size(), llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1);
 }
 
-
-void
-LLMInference::startCompletionWithMedia(const char *query,
-                                       const std::vector<std::string> &mediaPaths,
-                                       const std::vector<std::string> &mediaLabels) {
-    _stopRequested.store(false, std::memory_order_release);
-    if (_mtmd == nullptr) {
-        throw std::runtime_error("No multimodal projector is loaded. Import a matching .mmproj GGUF in Settings and reload the model.");
-    }
-    if (mediaPaths.empty() || mediaPaths.size() != mediaLabels.size() || mediaPaths.size() > 16) {
-        throw std::runtime_error("Invalid multimodal input list (maximum 16 items).");
-    }
-
-    const char *markerValue = mtmd_get_marker(_mtmd);
-    const std::string marker = markerValue == nullptr ? "" : markerValue;
-    if (marker.empty()) {
-        throw std::runtime_error("The selected projector did not provide a media marker.");
-    }
-
-    if (!_storeChats) {
-        for (llama_chat_message &message : _messages) {
-            free(const_cast<char *>(message.role));
-            free(const_cast<char *>(message.content));
-        }
-        _messages.clear();
-        _prevLen = 0;
-    } else {
-        // Previously encoded media remains in KV for normal follow-up turns. If a
-        // later media turn forces a full replay, old media cannot be reloaded here.
-        for (llama_chat_message &message : _messages) {
-            std::string content = message.content ? message.content : "";
-            size_t position = 0;
-            while ((position = content.find(marker, position)) != std::string::npos) {
-                const std::string replacement = "[media from an earlier turn; original file was not reloaded]";
-                content.replace(position, marker.size(), replacement);
-                position += replacement.size();
-            }
-            if (content != (message.content ? message.content : "")) {
-                free(const_cast<char *>(message.content));
-                message.content = strdup(content.c_str());
-            }
-        }
-    }
-
-    _responseGenerationTime = 0;
-    _responseNumTokens = 0;
-    _response.clear();
-    _cacheResponseTokens.clear();
-    _promptAlreadyEvaluated = false;
-
-    std::string mediaQuery = query ? query : "";
-    for (size_t i = 0; i < mediaPaths.size(); ++i) {
-        mediaQuery += "\n\n";
-        mediaQuery += mediaLabels[i];
-        mediaQuery += "\n";
-        mediaQuery += marker;
-    }
-    addChatMessage(mediaQuery.c_str(), "user");
-
-    llama_memory_clear(llama_get_memory(_ctx), true);
-    _prevLen = 0;
-    if (_formattedMessages.empty()) _formattedMessages.resize(llama_n_ctx(_ctx));
-    int formattedLength = llama_chat_apply_template(
-        _chatTemplate, _messages.data(), _messages.size(), true,
-        _formattedMessages.data(), _formattedMessages.size()
-    );
-    if (formattedLength > static_cast<int>(_formattedMessages.size())) {
-        _formattedMessages.resize(static_cast<size_t>(formattedLength) + 1);
-        formattedLength = llama_chat_apply_template(
-            _chatTemplate, _messages.data(), _messages.size(), true,
-            _formattedMessages.data(), _formattedMessages.size()
-        );
-    }
-    if (formattedLength <= 0 || formattedLength > static_cast<int>(_formattedMessages.size())) {
-        throw std::runtime_error("The active chat template could not represent this multimodal prompt.");
-    }
-
-    const std::string formatted(_formattedMessages.data(), static_cast<size_t>(formattedLength));
-    std::vector<std::string> textSegments;
-    size_t segmentStart = 0;
-    size_t markerPosition = 0;
-    while ((markerPosition = formatted.find(marker, segmentStart)) != std::string::npos) {
-        textSegments.push_back(formatted.substr(segmentStart, markerPosition - segmentStart));
-        segmentStart = markerPosition + marker.size();
-    }
-    textSegments.push_back(formatted.substr(segmentStart));
-    if (textSegments.size() != mediaPaths.size() + 1) {
-        throw std::runtime_error("The active chat template altered media markers; choose a compatible multimodal model.");
-    }
-
-    std::vector<std::unique_ptr<mtmd_bitmap, void(*)(mtmd_bitmap *)>> bitmaps;
-    bitmaps.reserve(mediaPaths.size());
-    const mtmd_helper_init_opt initOptions = mtmd_helper_init_opt_default();
-    for (const std::string &mediaPath : mediaPaths) {
-        mtmd_helper_bitmap_wrapper loaded =
-            mtmd_helper_bitmap_init_from_file(_mtmd, mediaPath.c_str(), false, initOptions);
-        if (loaded.bitmap == nullptr) {
-            if (loaded.video_ctx != nullptr) mtmd_helper_video_free(loaded.video_ctx);
-            throw std::runtime_error("The multimodal runtime could not decode one of the attached media files.");
-        }
-        if (loaded.video_ctx != nullptr) {
-            mtmd_helper_video_free(loaded.video_ctx);
-            mtmd_bitmap_free(loaded.bitmap);
-            throw std::runtime_error("Native video decoder output is not expected; video must be sampled into JPEG keyframes by Android.");
-        }
-        if (mtmd_bitmap_is_audio(loaded.bitmap)) {
-            if (!mtmd_support_audio(_mtmd)) {
-                mtmd_bitmap_free(loaded.bitmap);
-                throw std::runtime_error("This projector does not support audio input.");
-            }
-        } else if (!mtmd_support_vision(_mtmd)) {
-            mtmd_bitmap_free(loaded.bitmap);
-            throw std::runtime_error("This projector does not support image input.");
-        }
-        bitmaps.emplace_back(loaded.bitmap, mtmd_bitmap_free);
-    }
-
-    std::vector<mtmd_input_text> textInputs(textSegments.size());
-    std::vector<mtmd_input_part> parts;
-    parts.reserve(textSegments.size() + bitmaps.size());
-    for (size_t i = 0; i < textSegments.size(); ++i) {
-        textInputs[i] = {textSegments[i].data(), textSegments[i].size(), false, true};
-        mtmd_input_part textPart{};
-        textPart.text = &textInputs[i];
-        parts.push_back(textPart);
-        if (i < bitmaps.size()) {
-            mtmd_input_part mediaPart{};
-            mediaPart.bitmap = bitmaps[i].get();
-            parts.push_back(mediaPart);
-        }
-    }
-
-    std::vector<const mtmd_input_part *> partPointers;
-    partPointers.reserve(parts.size());
-    for (const mtmd_input_part &part : parts) partPointers.push_back(&part);
-
-    std::unique_ptr<mtmd_input_chunks, void(*)(mtmd_input_chunks *)> chunks(
-        mtmd_input_chunks_init(), mtmd_input_chunks_free
-    );
-    if (!chunks) throw std::runtime_error("Could not allocate multimodal prompt chunks.");
-
-    if (mtmd_tokenize_from_parts(_mtmd, chunks.get(), partPointers.data(), partPointers.size(), true) != 0) {
-        throw std::runtime_error("The multimodal runtime could not tokenize the prompt and media.");
-    }
-
-    llama_pos newPast = 0;
-    if (mtmd_helper_eval_chunks(_mtmd, _ctx, chunks.get(), 0, 0, 512, true, &newPast) != 0) {
-        throw std::runtime_error("The multimodal runtime failed to encode the prompt.");
-    }
-
-    _prevLen = static_cast<size_t>(formattedLength);
-    _batch.token = nullptr;
-    _batch.n_tokens = 0;
-    _promptAlreadyEvaluated = true;
-    _nCtxUsed = static_cast<int>(newPast);
-    LOGi("startCompletionWithMedia: %zu media input(s), context=%d", mediaPaths.size(), _nCtxUsed);
-}
-
 bool
 LLMInference::_isValidUtf8(const char *response) {
     if (!response) {
@@ -583,10 +378,6 @@ LLMInference::_isValidUtf8(const char *response) {
 
 std::string
 LLMInference::completionLoop() {
-    // Cancellation is signalled from another thread. Never touch response or
-    // conversation buffers here; stopCompletion() finalizes them on this thread.
-    if (_stopRequested.load(std::memory_order_acquire)) return "[EOG]";
-
     uint32_t contextSize = llama_n_ctx(_ctx);
     _nCtxUsed = llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1;
     if (_nCtxUsed + _batch.n_tokens > (int) contextSize) {
@@ -594,18 +385,11 @@ LLMInference::completionLoop() {
     }
 
     auto start = ggml_time_us();
-    if (_promptAlreadyEvaluated) {
-        _promptAlreadyEvaluated = false;
-    } else if (_batch.n_tokens > 0 && llama_decode(_ctx, _batch) < 0) {
+    if (llama_decode(_ctx, _batch) < 0) {
         throw std::runtime_error("llama_decode() failed");
     }
 
-    // Prompt decoding cannot always be interrupted inside llama.cpp. Observe a
-    // stop immediately after it returns and before sampling another token.
-    if (_stopRequested.load(std::memory_order_acquire)) return "[EOG]";
-
     _currToken = llama_sampler_sample(_sampler, _ctx, -1);
-    if (_stopRequested.load(std::memory_order_acquire)) return "[EOG]";
     
     // Check if token is EOG or if the text so far contains stop markers
     bool is_eog = llama_vocab_is_eog(llama_model_get_vocab(_model), _currToken);
@@ -655,11 +439,6 @@ LLMInference::completionLoop() {
 }
 
 void
-LLMInference::requestStop() noexcept {
-    _stopRequested.store(true, std::memory_order_release);
-}
-
-void
 LLMInference::stopCompletion() {
     if (_storeChats && !_response.empty()) {
         addChatMessage(_response.c_str(), "assistant");
@@ -667,7 +446,6 @@ LLMInference::stopCompletion() {
     }
     _response.clear();
     _cacheResponseTokens.clear();
-    _stopRequested.store(false, std::memory_order_release);
 }
 
 LLMInference::~LLMInference() {
@@ -675,7 +453,6 @@ LLMInference::~LLMInference() {
         free(const_cast<char *>(message.role));
         free(const_cast<char *>(message.content));
     }
-    if (_mtmd) mtmd_free(_mtmd);
     if (_ctx) llama_free(_ctx);
     if (_model) llama_model_free(_model);
     if (_sampler) llama_sampler_free(_sampler);
@@ -733,12 +510,6 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
     }
 
     llama_batch_free(g_batch);
-    g_batch = {};
-
-    // The benchmark clears llama.cpp's KV cache while using synthetic tokens.
-    // Reset incremental prompt bookkeeping too, so the next real chat turn
-    // replays the complete saved conversation instead of skipping its prefix.
-    _prevLen = 0;
 
     pp_avg /= double(nr);
     tg_avg /= double(nr);

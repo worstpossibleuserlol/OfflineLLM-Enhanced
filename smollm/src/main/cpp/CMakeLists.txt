@@ -17,18 +17,6 @@ add_subdirectory(../../../../llama.cpp llama.cpp)
 set(LLAMA_DIR_RELATIVE "../../../../llama.cpp")
 get_filename_component(LLAMA_DIR ${LLAMA_DIR_RELATIVE} ABSOLUTE)
 
-# Whisper.cpp reuses the GGML targets already created by llama.cpp.
-# Keep its Android build CPU-only and omit examples/tests/server/curl.
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
-set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
-set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
-set(WHISPER_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
-set(WHISPER_USE_SYSTEM_GGML OFF CACHE BOOL "" FORCE)
-add_subdirectory(../../../../whisper.cpp whisper-build EXCLUDE_FROM_ALL)
-
 set(GGML_DIR ${LLAMA_DIR}/ggml)
 
 target_compile_options(
@@ -55,8 +43,6 @@ add_library(
         smollm
         SHARED
         LLMInference.cpp
-        WhisperJNI.cpp
-        VulkanDeviceInfo.cpp
         smollm.cpp
 )
 target_include_directories(
@@ -65,8 +51,6 @@ target_include_directories(
         ${GGML_DIR}/include
         ${GGML_DIR}/src
         ${LLAMA_DIR}/include
-        ${LLAMA_DIR}/tools/mtmd
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../whisper.cpp/include
 )
 target_compile_options(
         smollm
@@ -80,16 +64,13 @@ target_compile_options(
 # helpers the wrapper needed are reimplemented locally on the llama.h C API.
 target_link_libraries(
         smollm
-        android log llama mtmd whisper vulkan
+        android log llama vulkan
 )
 target_link_options(
         smollm
         PRIVATE
         -Wl,--gc-sections -flto
         -Wl,--exclude-libs,ALL
-        # Ensure this JNI library has LOAD segments aligned for Android 15+
-        # devices configured with 16 KB memory pages.
-        -Wl,-z,max-page-size=16384
 )
 
 # GGUFReader library
@@ -114,5 +95,4 @@ target_link_options(
         PRIVATE
         -Wl,--gc-sections -flto
         -Wl,--exclude-libs,ALL
-        -Wl,-z,max-page-size=16384
 )

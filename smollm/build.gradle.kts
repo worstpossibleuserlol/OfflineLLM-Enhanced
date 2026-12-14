@@ -1,3 +1,4 @@
+// Modified in worstpossibleuserlol/OfflineLLM; derived from https://github.com/jegly/OfflineLLM under Apache-2.0.
 plugins {
     alias(libs.plugins.android.library)
 }
@@ -61,7 +62,7 @@ val vulkanHostToolchain: File =
     }
 
 android {
-    namespace = "com.jegly.offlineLLM.smollm"
+    namespace = "com.worstpossibleuserlol.offlinellm.smollm"
     compileSdk = 37
     ndkVersion = ndkVersionPinned
 
@@ -85,8 +86,6 @@ android {
                 // common drags in HTTP/download code and is no longer needed —
                 // the JNI wrapper uses the llama.h C API directly.
                 arguments += "-DLLAMA_BUILD_COMMON=OFF"
-                // Build llama.cpp mtmd for on-device image/audio prompt encoding.
-                arguments += "-DLLAMA_BUILD_MTMD=ON"
                 // Vulkan GPU backend (opt-in at runtime via Settings; devices without
                 // Vulkan 1.2 fail registration gracefully and stay CPU-only).
                 arguments += "-DGGML_VULKAN=ON"
@@ -173,7 +172,4 @@ kotlin {
 
 dependencies {
     implementation(libs.coroutines.core)
-    testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
