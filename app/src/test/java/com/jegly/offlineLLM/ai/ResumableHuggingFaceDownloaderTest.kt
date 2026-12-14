@@ -64,6 +64,51 @@ class ResumableHuggingFaceDownloaderTest {
         }
     }
 
+    @Test
+    fun existingFileWithWrongHashIsDownloadedAgain() = runBlocking {
+        val directory = createTempDir(prefix = "hf-integrity-")
+        try {
+            directory.mkdirs()
+            val payload = "GGUFdata".toByteArray()
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(payload)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            val identity = "test-org/test-model\nmain\nmodel.gguf"
+            val key = MessageDigest.getInstance("SHA-256")
+                .digest(identity.toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                .take(20)
+            val destination = java.io.File(directory, "hf-$key-model.gguf")
+            destination.writeBytes("GGUFxxxx".toByteArray())
+
+            val response = FakeConnection(
+                address = "https://huggingface.co/test-org/test-model/resolve/main/model.gguf",
+                status = HttpURLConnection.HTTP_OK,
+                headers = mapOf("ETag" to "\"fresh-etag\""),
+                contentLength = payload.size.toLong(),
+                body = ByteArrayInputStream(payload)
+            )
+            var opened = false
+            val downloader = ResumableHuggingFaceDownloader(directory) {
+                opened = true
+                response
+            }
+            val modelFile = HubModelFile(
+                repositoryId = "test-org/test-model",
+                revision = "main",
+                filename = "model.gguf",
+                sizeBytes = payload.size.toLong(),
+                sha256 = digest
+            )
+
+            val completed = downloader.download(modelFile)
+            assertTrue("A corrupt existing destination must not bypass verification.", opened)
+            assertEquals(payload.toList(), completed.readBytes().toList())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     private class FailsAfterPrefix(private val prefix: ByteArray) : InputStream() {
         private var sent = false
 

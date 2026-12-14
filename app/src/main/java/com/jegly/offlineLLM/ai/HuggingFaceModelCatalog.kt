@@ -60,7 +60,7 @@ class HuggingFaceModelCatalog {
     }
 
     private fun getText(address: String, maxBytes: Int): String {
-        val connection = openConnection(address)
+        val connection = URL(address).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
@@ -177,8 +177,15 @@ class ResumableHuggingFaceDownloader(
             .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
         val destination = File(modelsDirectory, "hf-" + key + "-" + safeName)
         if (destination.isFile && (file.sizeBytes == null || destination.length() == file.sizeBytes)) {
-            verifyGguf(destination)
-            return destination
+            val existingIsValid = runCatching {
+                verifyGguf(destination)
+                file.sha256?.let { expected ->
+                    if (!sha256(destination).equals(expected, ignoreCase = true)) {
+                        throw IOException("Existing model file failed SHA-256 verification.")
+                    }
+                }
+            }.isSuccess
+            if (existingIsValid) return destination
         }
 
         val repo = file.repositoryId.split('/').joinToString("/") { encodeSegment(it) }
@@ -195,7 +202,7 @@ class ResumableHuggingFaceDownloader(
                 part.delete()
                 0L
             } else oldLength
-            val connection = URL(address).openConnection() as HttpURLConnection
+            val connection = openConnection(address)
             try {
                 connection.connectTimeout = 20_000
                 connection.readTimeout = 60_000
