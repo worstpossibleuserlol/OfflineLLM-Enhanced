@@ -111,6 +111,32 @@ class ChatRepository @Inject constructor(
     suspend fun deleteMessage(id: String) = messageDao.delete(id)
 
     /**
+     * Removes a user message and all later turns, returning the removed rows so the
+     * caller can retain the edited message's attachments and clean up later files.
+     */
+    suspend fun removeMessagesFromUserTurn(messageId: String): List<Message>? =
+        database.withTransaction {
+            val target = messageDao.getMessageById(messageId) ?: return@withTransaction null
+            if (target.role != "user") return@withTransaction null
+            val messages = messageDao.getMessagesForConversationSync(target.conversationId)
+            val index = messages.indexOfFirst { it.id == messageId }
+            if (index < 0) return@withTransaction null
+
+            val removed = messages.drop(index)
+            removed.forEach { messageDao.delete(it.id) }
+            val conversation = conversationDao.getConversation(target.conversationId)
+            if (conversation != null) {
+                conversationDao.update(
+                    conversation.copy(
+                        messageCount = index,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            removed
+        }
+
+    /**
      * Creates a separate conversation containing the selected message and its history.
      * Attachment bytes are deliberately not shared between chats; copied messages carry
      * a visible note where the original message referenced files.

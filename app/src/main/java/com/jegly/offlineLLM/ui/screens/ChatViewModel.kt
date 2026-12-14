@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -222,25 +223,27 @@ class ChatViewModel @Inject constructor(
         )
         val systemPrompt = baseSystemPrompt.let {
             if (settingsRepository.mathLatexHints)
-                "$it\nFor mathematical expressions, always use \$...\$ for inline math and \$\$...\$\$ for block math."
+                "$" + "it\\nFor mathematical expressions, always use \\$...\\$ for inline math and \\$\\$...\\$\\$ for block math."
             else it
         }
 
-        // Get existing messages for context
         val messages = chatRepository.getMessagesSync(conversation.id)
         val history = messages.map { it.role to it.content }
-
+        val loaded = CompletableDeferred<Unit>()
         modelManager.loadModel(
             modelId = modelId,
             systemPrompt = systemPrompt,
             conversationHistory = history,
-            onSuccess = {},
-            onError = { e ->
-                _uiState.update { it.copy(errorMessage = e.message) }
+            onSuccess = { loaded.complete(Unit) },
+            onError = { error ->
+                _uiState.update { it.copy(errorMessage = error.message) }
+                loaded.completeExceptionally(error)
             }
         )
+        // Wait until the native context is actually ready. Callers such as edit-and-regenerate
+        // must not dispatch a new prompt into a model that is still loading.
+        loaded.await()
     }
-
 
     private suspend fun deleteStoredAttachments(attachments: List<StoredAttachment>) {
         for (attachment in attachments) {
@@ -555,6 +558,52 @@ class ChatViewModel @Inject constructor(
             val message = chatRepository.getMessage(messageId)
             if (message != null) deleteMessageAttachments(message)
             chatRepository.deleteMessage(messageId)
+        }
+    }
+
+    fun editAndRegenerate(messageId: String, editedText: String) {
+        val conversation = _uiState.value.currentConversation ?: return
+        val cleanText = SecurityUtils.sanitizePrompt(editedText)
+        if (cleanText.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Edited message cannot be empty.") }
+            return
+        }
+        navigationJob?.cancel()
+        navigationJob = viewModelScope.launch {
+            try {
+                // Unload waits for the current native generation to leave JNI before the
+                // conversation history is rebuilt. This avoids reusing a stale KV cache.
+                inferenceEngine.stopGeneration()
+                modelManager.unloadModel()
+                val removed = chatRepository.removeMessagesFromUserTurn(messageId)
+                if (removed.isNullOrEmpty()) {
+                    _uiState.update { it.copy(errorMessage = "Only a user message in this chat can be edited.") }
+                    loadModelForConversation(conversation)
+                    return@launch
+                }
+
+                val editedTurn = removed.first()
+                removed.drop(1).forEach { deleteMessageAttachments(it) }
+                val retainedAttachments = LocalAttachmentStore.decodeAttachments(editedTurn.attachmentsJson)
+                    .filter { attachment ->
+                        runCatching { attachmentStore.fileFor(attachment).isFile }.getOrDefault(false)
+                    }
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        partialResponse = "",
+                        contextUsed = 0,
+                        pendingAttachments = retainedAttachments,
+                        errorMessage = null
+                    )
+                }
+                loadModelForConversation(conversation)
+                sendMessage(cleanText)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isGenerating = false, partialResponse = "", errorMessage = "Could not regenerate edited message: " + (e.message ?: "unknown error"))
+                }
+            }
         }
     }
 

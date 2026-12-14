@@ -115,6 +115,8 @@ fun ChatScreen(
     }
     var inputText by rememberSaveable { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<com.jegly.offlineLLM.data.local.entities.Message?>(null) }
+    var editTarget by remember { mutableStateOf<com.jegly.offlineLLM.data.local.entities.Message?>(null) }
+    var editText by rememberSaveable { mutableStateOf(\"\") }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -471,28 +473,58 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Message Actions") },
-            text = { Text("Start a separate conversation from this point, or delete this message?") },
+            text = { Text("Branch from this point, edit a user message and regenerate, or delete it?") },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
                         deleteTarget?.let { viewModel.branchFromMessage(it.id) }
                         deleteTarget = null
-                    }) {
-                        Text("Branch")
+                    }) { Text("Branch") }
+                    if (deleteTarget?.role == "user") {
+                        TextButton(onClick = {
+                            editTarget = deleteTarget
+                            editText = deleteTarget?.content.orEmpty()
+                            deleteTarget = null
+                        }) { Text("Edit") }
                     }
                     TextButton(onClick = {
                         deleteTarget?.let { viewModel.deleteMessage(it.id) }
                         deleteTarget = null
-                    }) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
-                    }
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
             },
+        )
+    }
+
+    if (editTarget != null) {
+        AlertDialog(
+            onDismissRequest = { editTarget = null },
+            title = { Text("Edit and Regenerate") },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Your message") },
+                    minLines = 3,
+                    maxLines = 8
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        editTarget?.let { viewModel.editAndRegenerate(it.id, editText) }
+                        editTarget = null
+                    },
+                    enabled = editText.isNotBlank()
+                ) { Text("Regenerate") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editTarget = null }) { Text("Cancel") }
+            }
         )
     }
 }
