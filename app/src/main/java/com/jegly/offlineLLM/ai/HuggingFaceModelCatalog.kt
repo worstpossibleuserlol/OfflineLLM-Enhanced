@@ -60,7 +60,7 @@ class HuggingFaceModelCatalog {
     }
 
     private fun getText(address: String, maxBytes: Int): String {
-        val connection = URL(address).openConnection() as HttpURLConnection
+        val connection = openConnection(address)
         try {
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
@@ -153,7 +153,12 @@ class HuggingFaceModelCatalog {
  * Resumable, integrity-checked GGUF downloader. Partial bytes and the ETag stay
  * in app-private storage; only a complete GGUF is promoted to the model library.
  */
-class ResumableHuggingFaceDownloader(private val modelsDirectory: File) {
+class ResumableHuggingFaceDownloader(
+    private val modelsDirectory: File,
+    private val openConnection: (String) -> HttpURLConnection = { address ->
+        URL(address).openConnection() as HttpURLConnection
+    }
+) {
     suspend fun download(file: HubModelFile, onProgress: (Float) -> Unit = {}): File {
         require(HuggingFaceModelCatalog.isSafeRepositoryId(file.repositoryId)) {
             "Invalid Hugging Face repository identifier."

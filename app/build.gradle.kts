@@ -122,9 +122,9 @@ android {
         }
 
         jniLibs {
-            // Sherpa-ONNX 2.0.4 and the ONNX Java API both use ONNX Runtime
-            // 1.28.2. They package the same shared object; select one copy rather
-            // than failing APK merge or shipping competing copies under one SONAME.
+            // Sherpa-ONNX 2.0.4's Android build uses ONNX Runtime 1.28.2.
+            // Maven Central publishes the matching 1.28.0 Java AAR; both AARs
+            // contain libonnxruntime.so, so package only one shared-library copy.
             pickFirsts += "**/libonnxruntime.so"
             // ggml discovers its backend plugins (libggml-cpu-android_*.so,
             // libggml-vulkan.so) by scanning nativeLibraryDir at runtime.
@@ -151,8 +151,9 @@ dependencies {
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    // Keep the Java API and Sherpa's bundled native runtime on the same release.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.2")
+    // Sherpa v2.0.4's Android build is pinned to ORT 1.28.2. The closest
+    // published Microsoft Java binding is 1.28.0; keep the same minor ABI line.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
 
     // Compose BOM
     implementation(platform(libs.compose.bom))
