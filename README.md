@@ -22,7 +22,7 @@
 
 > **This is a development fork of [jegly/OfflineLLM](https://github.com/jegly/OfflineLLM).** It preserves the upstream Kotlin application, Jetpack Compose interface, Room persistence and llama.cpp runtime. The work here extends that app; it is not a replacement UI or an unrelated codebase.
 >
-> **Verification status (14 December 2026):** recent CI runs have completed Android SDK/NDK, Vulkan-header and Gradle setup successfully. The latest completed test run reached Kotlin/native compilation and debug APK packaging, then failed one unit test because the manual-memory prompt header was not included in its 8,000-character budget. The memory-budget issue was fixed in [ca433658](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/ca433658fd8d56089008cfe47379e3c8452deef4). A later compile found a missing live-generation callback parameter; that was fixed in [09961a64](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/09961a645f6ef195ed709fa319e6d5b43ef0540c). The local crash report and adaptive monochrome launcher icon are also in source. The current branch head is being checked by [Android CI run 49210731154](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210731154); no passing CI result for the current head has been confirmed. There is no passing CI result for the current branch head yet, and no physical-device or Mali/Adreno benchmark is claimed. The mtmd media path remains experimental.
+> **Verification status (14 December 2026):** [Android CI run 49210826900](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210826900) passed on branch head [cf6db48f](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/cf6db48f82827f086fdb92a109d87e96b4d890fe). The run completed Android SDK/NDK and Vulkan toolchain setup, Gradle, Kotlin/native compilation, testDebugUnitTest, and assembleDebug; it uploaded the offlinellm-enhanced-debug artifact. This is a CI debug build, not a signed release. No physical-device test, real-model multimodal test, or Mali/Adreno benchmark is claimed. The llama.cpp mtmd image/audio path remains experimental.
 
 ## ✦ Project overview
 
@@ -281,7 +281,7 @@ This repository distinguishes different evidence levels:
 - **Device-tested:** the feature was exercised on a physical Android device with the stated model/runtime.
 - **Release-ready:** build, tests, privacy review and required device checks passed.
 
-The most recent completed CI failure exposed a unit-test assertion in the local-memory context budget; the bug is fixed in commit ca433658, and CI for that fix is still running. There is no verified passing APK build for the current branch head and no physical-device validation of the new features. APKs published by the upstream repository are not fork builds and are not distributed here as fork releases.
+**Latest result:** Android CI run [49210826900](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210826900) passed for commit [cf6db48f](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/cf6db48f82827f086fdb92a109d87e96b4d890fe), including unit tests and a debug APK build. The run artifact is retained temporarily by GitHub Actions; it is not a signed release. No physical-device validation or GPU/model performance benchmark is claimed. APKs published by upstream are not fork builds.
 
 See **[docs/FEATURE_IMPLEMENTATION_STATUS.md](docs/FEATURE_IMPLEMENTATION_STATUS.md)**.
 

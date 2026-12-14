@@ -73,9 +73,11 @@ This is an additive development fork of [jegly/OfflineLLM](https://github.com/je
 
 ## Build and verification status
 
-Current feature branch head at this update: be17613f41378f25bad1b4511638381e467b48f5.
+Current verified feature branch head at this update: [cf6db48f82827f086fdb92a109d87e96b4d890fe](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/commit/cf6db48f82827f086fdb92a109d87e96b4d890fe).
 
-The Android SDK/NDK, Vulkan-header installation and Gradle setup stages have completed successfully in recent CI attempts. The last completed full build attempts exposed several issues that have been corrected in later commits: the memory-prompt safety preamble was not deducted from the 8,000-character budget (fixed in ca433658); the live-generation speed callback was referenced without a matching inference-method parameter (fixed in 09961a64); and a new model-fingerprint test was missing JUnit assert imports (fixed in a067fa4a). An earlier retrieval commit also had that test-import error. The latest branch head, be17613f, is being checked by [Android CI run 49210731154](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210731154). **There is still no passing CI result for the complete current branch head.** Android SDK/NDK, Vulkan-header installation and Gradle configuration have completed successfully in recent runs; native compilation, the full unit suite and debug APK packaging still need a successful result on the latest code. No physical Android device test or Mali/Adreno benchmark has been performed.
+[Android CI run 49210826900](https://github.com/worstpossibleuserlol/OfflineLLM-Enhanced/actions/runs/49210826900) completed successfully on this commit. The workflow completed Android SDK/NDK installation, Vulkan-header installation, Gradle configuration, native and Kotlin compilation, testDebugUnitTest, and assembleDebug. The debug APK was uploaded as artifact offlinellm-enhanced-debug (artifact ID 16716229205, 81,977,127 bytes; GitHub expiry 28 December 2026). This is an automated debug build, not a signed release APK.
+
+The workflow log contains compiler warnings about deprecated llama.cpp batch/decode functions and an unused Vulkan variable; they did not fail the build. No physical Android device test, actual GGUF model load test, compatible projector/media test or Mali/Adreno benchmark has been performed. The mtmd image/audio path therefore remains experimental.
 
 Required native build components follow the project configuration: JDK 17, Android SDK API 37, NDK 27.2.12479018, CMake, recursive llama.cpp submodule, Vulkan-Headers and SPIRV-Headers. The mtmd image/audio path remains experimental until a successful build and compatible model/projector tests on real hardware.
 
