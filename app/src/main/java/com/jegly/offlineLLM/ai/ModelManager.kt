@@ -433,6 +433,27 @@ class ModelManager(
         }
     }
 
+    /**
+     * Serializes bundled registration with user imports and completed downloads.
+     * If identical bytes already exist at another registered path, reuse that
+     * model record instead of creating a duplicate database entry.
+     */
+    private suspend fun registerBundledModel(file: File, sha256: String): File =
+        modelRegistryMutex.withLock {
+            val canonicalFile = file.canonicalFile
+            val duplicate = chatRepository.getAllModelsSync().firstOrNull { existing ->
+                ModelImportPolicy.hasSameFingerprint(existing.sha256, sha256) &&
+                    File(existing.path).isFile
+            }
+            if (duplicate != null && File(duplicate.path).canonicalFile != canonicalFile) {
+                require(file.delete()) { "Could not remove duplicate bundled model bytes." }
+                File(duplicate.path)
+            } else {
+                registerModelIfNeeded(file, isBundled = true, sha256Override = sha256)
+                file
+            }
+        }
+
     private suspend fun registerModelIfNeeded(
         file: File,
         isBundled: Boolean,
