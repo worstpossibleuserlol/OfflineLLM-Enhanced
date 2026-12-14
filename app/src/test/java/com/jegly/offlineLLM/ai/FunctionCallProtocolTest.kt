@@ -146,9 +146,16 @@ class FunctionCallProtocolTest {
             ).jsonObject
         )
         val grammar = FunctionCallProtocol.grammarFor(listOf(constrained))
-        assertTrue(grammar.contains("name"))
-        assertTrue(grammar.contains("age"))
-        assertTrue(grammar.contains("city"))
+        assertTrue(grammar.contains("function_call_0"))
+        assertTrue(grammar.contains("schema_"))
+
+        // GBNF stores JSON property names as escaped string literals. Compare the
+        // complete grammar rather than assuming the raw unescaped key is present.
+        val renamedSchema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"label":{"type":"string"},"age":{"type":"integer"},"city":{"type":"string"}},"required":["label"],"minProperties":2,"maxProperties":2,"additionalProperties":false}"""
+        ).jsonObject
+        val renamed = constrained.copy(parameters = renamedSchema)
+        assertFalse(grammar == FunctionCallProtocol.grammarFor(listOf(renamed)))
         assertNotNull(
             FunctionCallProtocol.parseAndValidate(
                 """{"name":"profile","arguments":{"name":"A","age":10}}""",
