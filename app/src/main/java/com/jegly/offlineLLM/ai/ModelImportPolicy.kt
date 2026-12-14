@@ -1,0 +1,43 @@
+package com.jegly.offlineLLM.ai
+
+import java.io.File
+
+/**
+ * File-name and destination policy for untrusted document-provider model imports.
+ * Keeps imported models directly inside the private models directory and never
+ * replaces an existing model file just because its display name is the same.
+ */
+object ModelImportPolicy {
+    private val safeStem = Regex("[^A-Za-z0-9._-]+")
+
+    fun sanitizeGgufFileName(displayName: String?): String? {
+        val raw = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val leaf = raw.substringAfterLast('/').substringAfterLast('\\').trim()
+        if (!leaf.endsWith(".gguf", ignoreCase = true)) return null
+
+        val originalStem = leaf.dropLast(5)
+        val stem = originalStem
+            .replace(safeStem, "_")
+            .trim('.', '_', '-')
+            .take(110)
+        if (stem.isBlank()) return null
+        return "$stem.gguf"
+    }
+
+    fun nextAvailableFile(directory: File, safeFileName: String): File {
+        require(sanitizeGgufFileName(safeFileName) == safeFileName) {
+            "A sanitized GGUF filename is required."
+        }
+        val base = safeFileName.removeSuffix(".gguf")
+        var candidate = File(directory, safeFileName)
+        var suffix = 2
+        while (candidate.exists()) {
+            candidate = File(directory, "[object Object]_$suffix.gguf")
+            suffix++
+        }
+        require(candidate.parentFile?.canonicalFile == directory.canonicalFile) {
+            "Model destination escaped the models directory."
+        }
+        return candidate
+    }
+}

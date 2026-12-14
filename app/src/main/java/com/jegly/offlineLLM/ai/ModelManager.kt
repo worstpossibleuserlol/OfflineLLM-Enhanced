@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 class ModelManager(
     private val context: Context,
@@ -79,54 +80,83 @@ class ModelManager(
     }
 
     suspend fun importModel(uri: Uri): Result<ModelInfo> = withContext(Dispatchers.IO) {
-        // Copy to a .part temp file and rename only after the copy is verified —
-        // otherwise an interrupted import leaves a truncated .gguf with a valid
-        // header that passes the magic check but fails at load with
-        // "tensor data is not within the file bounds".
-        val fileName = getFileNameFromUri(uri) ?: "imported_${System.currentTimeMillis()}.gguf"
-        val tempFile = File(modelsDir, "$fileName.part")
+        val displayName = getFileNameFromUri(uri)
+        val safeFileName = ModelImportPolicy.sanitizeGgufFileName(displayName)
+            ?: return@withContext Result.failure(Exception("Select a valid GGUF model file."))
+
+        // Each import gets its own staging file. Never derive a temporary path from
+        // a provider-supplied display name and never overwrite an existing model.
+        val tempFile = File(modelsDir, ".model-import-\${UUID.randomUUID()}.part")
+        var committedFile: File? = null
         try {
-            if (!fileName.endsWith(".gguf")) {
-                return@withContext Result.failure(Exception("Only GGUF format models are supported"))
+            val expectedSize = getSizeFromUri(uri)
+            if (expectedSize != null && expectedSize < 4L) {
+                return@withContext Result.failure(Exception("Selected file is too small to be GGUF."))
             }
 
-            val expectedSize = getSizeFromUri(uri)
-
-            val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output, bufferSize = 8192)
-                }
-            } ?: return@withContext Result.failure(Exception("Could not read selected file"))
-
-            if (expectedSize != null && copiedBytes != expectedSize) {
-                tempFile.delete()
+            val reserveBytes = 8L * 1024L * 1024L
+            val availableBeforeCopy = modelsDir.usableSpace
+            if (expectedSize != null && expectedSize > (availableBeforeCopy - reserveBytes).coerceAtLeast(0L)) {
                 return@withContext Result.failure(
-                    Exception(
-                        "Import incomplete: copied $copiedBytes of $expectedSize bytes. " +
-                        "Check free storage and try again."
-                    )
+                    Exception("Not enough free storage to import this model. Free space and try again.")
                 )
             }
 
+            val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                java.io.FileOutputStream(tempFile).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        if (modelsDir.usableSpace < reserveBytes) {
+                            throw java.io.IOException("Import stopped to preserve 8 MiB of free storage.")
+                        }
+                        output.write(buffer, 0, count)
+                        if (expectedSize != null && expectedSize > 0L) {
+                            _copyProgress.value = (copied.toDouble() / expectedSize.toDouble())
+                                .coerceIn(0.0, 1.0).toFloat()
+                        }
+                    }
+                    output.flush()
+                    output.fd.sync()
+                    copied
+                }
+            } ?: return@withContext Result.failure(Exception("Could not read selected file."))
+
+            if (expectedSize != null && copiedBytes != expectedSize) {
+                throw java.io.IOException(
+                    "Import incomplete: copied $copiedBytes of $expectedSize bytes. Check the source file and free storage."
+                )
+            }
             if (!validateGGUF(tempFile)) {
-                tempFile.delete()
-                return@withContext Result.failure(Exception("Invalid GGUF file format"))
+                throw java.io.IOException("Invalid GGUF file format.")
             }
 
-            val destFile = File(modelsDir, fileName)
-            if (destFile.exists()) {
-                destFile.delete()
+            val destination = ModelImportPolicy.nextAvailableFile(modelsDir, safeFileName)
+            if (!tempFile.renameTo(destination)) {
+                throw java.io.IOException("Could not finalise imported file.")
             }
-            if (!tempFile.renameTo(destFile)) {
-                tempFile.delete()
-                return@withContext Result.failure(Exception("Could not finalise imported file"))
+            committedFile = destination
+
+            val modelInfo = try {
+                registerModelIfNeeded(destination, isBundled = false)
+            } catch (e: Exception) {
+                destination.delete()
+                committedFile = null
+                throw e
             }
 
-            val modelInfo = registerModelIfNeeded(destFile, isBundled = false)
+            _copyProgress.value = 1f
             Result.success(modelInfo)
         } catch (e: Exception) {
             tempFile.delete()
+            committedFile?.delete()
+            _copyProgress.value = 0f
             Result.failure(e)
+        } finally {
+            tempFile.delete()
         }
     }
 
@@ -238,13 +268,22 @@ class ModelManager(
     }
 
     suspend fun deleteModel(modelId: Long) {
-        val model = chatRepository.getModel(modelId)
-        if (model != null) {
-            File(model.path).delete()
-            chatRepository.deleteModel(modelId)
-            if (settingsRepository.activeModelId == modelId) {
-                settingsRepository.activeModelId = -1
-            }
+        val model = chatRepository.getModel(modelId) ?: return
+        if (model.isBundled) return
+
+        val modelsRoot = modelsDir.canonicalFile
+        val modelFile = File(model.path).canonicalFile
+        // A database row must never make the app delete arbitrary files.
+        if (modelFile.parentFile != modelsRoot || modelFile == modelsRoot) return
+
+        if (settingsRepository.activeModelId == modelId) {
+            unloadModel()
+        }
+
+        if (modelFile.exists() && !modelFile.delete()) return
+        chatRepository.deleteModel(modelId)
+        if (settingsRepository.activeModelId == modelId) {
+            settingsRepository.activeModelId = -1
         }
     }
 
