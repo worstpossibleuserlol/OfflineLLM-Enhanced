@@ -16,6 +16,12 @@ import java.util.Locale
 data class KnowledgeChunk(val sourceId: String, val sourceName: String, val ordinal: Int, val text: String)
 
 class LocalKnowledgeBase(private val context: Context) {
+    companion object {
+        private const val MAX_INDEX_BYTES = 32L * 1024L * 1024L
+        private const val MAX_INDEX_CHUNKS = 20_000
+        private const val MAX_CHUNKS_PER_DOCUMENT = 1_000
+    }
+
     private val indexFile = File(context.filesDir, "knowledge/index-v1.json").apply { parentFile?.mkdirs() }
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
@@ -23,7 +29,8 @@ class LocalKnowledgeBase(private val context: Context) {
     suspend fun index(attachment: StoredAttachment) = withContext(Dispatchers.IO) {
         val file = LocalAttachmentStore.fileFor(context, attachment)
         val content = DocumentTextExtractor.extract(file) ?: return@withContext
-        val newChunks = chunkText(content).mapIndexed { index, part -> KnowledgeChunk(attachment.id, attachment.displayName, index, part) }
+        val newChunks = chunkText(content).take(MAX_CHUNKS_PER_DOCUMENT)
+            .mapIndexed { index, part -> KnowledgeChunk(attachment.id, attachment.displayName, index, part) }
         mutex.withLock { writeIndex(readIndex().filterNot { it.sourceId == attachment.id } + newChunks) }
     }
 
@@ -64,13 +71,24 @@ class LocalKnowledgeBase(private val context: Context) {
     suspend fun clear() = withContext(Dispatchers.IO) { mutex.withLock { writeIndex(emptyList()) } }
 
     private fun readIndex(): List<KnowledgeChunk> =
-        if (!indexFile.exists()) emptyList()
+        if (!indexFile.isFile || indexFile.length() > MAX_INDEX_BYTES) emptyList()
         else runCatching { json.decodeFromString<List<KnowledgeChunk>>(indexFile.readText()) }.getOrDefault(emptyList())
 
     private fun writeIndex(chunks: List<KnowledgeChunk>) {
+        val bounded = chunks.takeLast(MAX_INDEX_CHUNKS)
+        var retained = bounded
+        var serialized = json.encodeToString(retained)
+        while (serialized.toByteArray(Charsets.UTF_8).size > MAX_INDEX_BYTES && retained.isNotEmpty()) {
+            retained = retained.drop((retained.size / 10).coerceAtLeast(1))
+            serialized = json.encodeToString(retained)
+        }
+
         val tmp = File(indexFile.parentFile, "index-v1.json.tmp")
-        tmp.writeText(json.encodeToString(chunks))
-        if (!tmp.renameTo(indexFile)) { indexFile.writeText(tmp.readText()); tmp.delete() }
+        tmp.writeText(serialized)
+        if (!tmp.renameTo(indexFile)) {
+            indexFile.writeText(tmp.readText())
+            tmp.delete()
+        }
     }
 
     private fun chunkText(text: String): List<String> {

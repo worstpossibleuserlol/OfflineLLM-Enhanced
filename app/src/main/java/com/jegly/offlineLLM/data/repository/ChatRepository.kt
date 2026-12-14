@@ -6,6 +6,9 @@ import com.jegly.offlineLLM.data.local.dao.ModelDao
 import com.jegly.offlineLLM.data.local.entities.Conversation
 import com.jegly.offlineLLM.data.local.entities.Message
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
+import com.jegly.offlineLLM.data.local.ChatDatabase
+import androidx.room.withTransaction
+import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -42,7 +45,19 @@ class ChatRepository @Inject constructor(
     private val conversationDao: ConversationDao,
     private val messageDao: MessageDao,
     private val modelDao: ModelDao,
+    private val database: ChatDatabase,
 ) {
+    companion object {
+        const val MAX_CHAT_BACKUP_BYTES = 20L * 1024L * 1024L
+        private const val MAX_IMPORTED_CHATS = 500
+        private const val MAX_IMPORTED_MESSAGES = 10_000
+        private const val MAX_MESSAGES_PER_CHAT = 5_000
+        private const val MAX_TITLE_CHARS = 120
+        private const val MAX_SYSTEM_PROMPT_KEY_CHARS = 128
+        private const val MAX_MESSAGE_CHARS = 250_000
+        private const val MAX_ATTACHMENT_METADATA_CHARS = 256_000
+        private val ALLOWED_MESSAGE_ROLES = setOf("user", "assistant", "system")
+    }
     // Conversations
     fun getAllConversations(): Flow<List<Conversation>> = conversationDao.getAllConversations()
 
@@ -138,32 +153,66 @@ class ChatRepository @Inject constructor(
 
     suspend fun importChatsFromJson(jsonString: String): Result<Int> {
         return try {
+            require(jsonString.toByteArray(StandardCharsets.UTF_8).size <= MAX_CHAT_BACKUP_BYTES) {
+                "Chat backup exceeds the 20 MiB import limit."
+            }
             val json = Json { ignoreUnknownKeys = true }
             val data = json.decodeFromString<ExportData>(jsonString)
-            var count = 0
-            for (chat in data.chats) {
-                val conversation = Conversation(
-                    title = chat.title,
-                    systemPromptKey = chat.systemPromptKey,
-                    createdAt = chat.createdAt,
-                    updatedAt = System.currentTimeMillis(),
-                    messageCount = chat.messages.size
-                )
-                conversationDao.insert(conversation)
-                for (msg in chat.messages) {
-                    messageDao.insert(
-                        Message(
-                            conversationId = conversation.id,
-                            role = msg.role,
-                            content = msg.content,
-                            timestamp = msg.timestamp,
-                            attachmentsJson = LocalAttachmentStore.unavailableAttachmentsForRestore(msg.attachmentsJson)
-                        )
-                    )
-                }
-                count++
+            require(data.version == 1) { "Unsupported chat backup version: ${data.version}." }
+            require(data.chats.size <= MAX_IMPORTED_CHATS) {
+                "Chat backup contains more than $MAX_IMPORTED_CHATS conversations."
             }
-            Result.success(count)
+
+            var totalMessages = 0
+            for (chat in data.chats) {
+                require(chat.title.isNotBlank() && chat.title.length <= MAX_TITLE_CHARS) {
+                    "Every conversation needs a title of 1 to $MAX_TITLE_CHARS characters."
+                }
+                require(chat.systemPromptKey.isNotBlank() && chat.systemPromptKey.length <= MAX_SYSTEM_PROMPT_KEY_CHARS) {
+                    "A conversation contains an invalid system prompt key."
+                }
+                require(chat.messages.size <= MAX_MESSAGES_PER_CHAT) {
+                    "A conversation exceeds the $MAX_MESSAGES_PER_CHAT message limit."
+                }
+                totalMessages += chat.messages.size
+                require(totalMessages <= MAX_IMPORTED_MESSAGES) {
+                    "Chat backup contains more than $MAX_IMPORTED_MESSAGES messages."
+                }
+                for (message in chat.messages) {
+                    require(message.role in ALLOWED_MESSAGE_ROLES) { "Unsupported message role in chat backup." }
+                    require(message.content.length <= MAX_MESSAGE_CHARS) {
+                        "A message exceeds the $MAX_MESSAGE_CHARS character limit."
+                    }
+                    require(message.attachmentsJson.length <= MAX_ATTACHMENT_METADATA_CHARS) {
+                        "Attachment metadata exceeds the import limit."
+                    }
+                }
+            }
+
+            database.withTransaction {
+                for (chat in data.chats) {
+                    val conversation = Conversation(
+                        title = chat.title.trim(),
+                        systemPromptKey = chat.systemPromptKey,
+                        createdAt = chat.createdAt,
+                        updatedAt = System.currentTimeMillis(),
+                        messageCount = chat.messages.size
+                    )
+                    conversationDao.insert(conversation)
+                    for (msg in chat.messages) {
+                        messageDao.insert(
+                            Message(
+                                conversationId = conversation.id,
+                                role = msg.role,
+                                content = msg.content,
+                                timestamp = msg.timestamp,
+                                attachmentsJson = LocalAttachmentStore.unavailableAttachmentsForRestore(msg.attachmentsJson)
+                            )
+                        )
+                    }
+                }
+            }
+            Result.success(data.chats.size)
         } catch (e: Exception) {
             Result.failure(e)
         }

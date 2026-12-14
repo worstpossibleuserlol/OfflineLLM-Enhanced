@@ -3,6 +3,7 @@ package com.jegly.offlineLLM.utils
 import android.content.Context
 import android.net.Uri
 import java.io.File
+import java.io.IOException
 import java.text.DecimalFormat
 
 object FileUtils {
@@ -38,6 +39,26 @@ object FileUtils {
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun readTextFromUriBounded(context: Context, uri: Uri, maxBytes: Long): String? {
+        require(maxBytes > 0) { "maxBytes must be positive." }
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > maxBytes) {
+                    throw IOException("Selected file exceeds the ${maxBytes / (1024 * 1024)} MiB import limit.")
+                }
+                output.write(buffer, 0, count)
+            }
+            return output.toString(Charsets.UTF_8.name())
         }
     }
 

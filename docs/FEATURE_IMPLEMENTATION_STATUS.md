@@ -30,7 +30,7 @@ This is a development fork of jegly/OfflineLLM. The Kotlin / Jetpack Compose app
 - Text-based PDF extraction through com.tom-roush:pdfbox-android:2.0.27.0, limited to 40 MiB and 80 pages.
 - DOCX, XLSX and PPTX text extraction from bounded Open XML ZIP entries. Archive size, entry count, XML size, sheet/slide count and resulting text are limited to reduce memory and ZIP-bomb risks.
 - Legacy binary DOC/XLS/PPT files are not parsed. Scanned/image-only PDF OCR is not implemented.
-- Extracted text is split into overlapping local chunks and indexed in an app-private JSON store. Lexical relevance scoring selects up to five source-labelled excerpts for a prompt.
+- Extracted text is split into overlapping local chunks and indexed in an app-private JSON store. The index is capped at 32 MiB / 20,000 chunks, with per-document chunk limits. Lexical relevance scoring selects up to five source-labelled excerpts for a prompt.
 - Retrieved excerpts are explicitly treated as untrusted source data, not instructions. This is lexical retrieval, not embedding-based semantic RAG or reranking.
 
 ### Image, video and audio inputs

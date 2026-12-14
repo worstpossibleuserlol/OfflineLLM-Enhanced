@@ -476,7 +476,7 @@ class SettingsViewModel @Inject constructor(
     fun importChats(uri: Uri) {
         viewModelScope.launch {
             try {
-                val jsonString = FileUtils.readTextFromUri(application, uri)
+                val jsonString = FileUtils.readTextFromUriBounded(application, uri, ChatRepository.MAX_CHAT_BACKUP_BYTES)
                 if (jsonString != null) {
                     val result = chatRepository.importChatsFromJson(jsonString)
                     result.fold(

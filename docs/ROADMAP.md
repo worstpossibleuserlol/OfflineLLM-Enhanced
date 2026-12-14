@@ -100,6 +100,7 @@ This is the working backlog for the fork. It is intentionally broader than the c
 - [ ] Index versioning, rebuild and corruption recovery.
 - [ ] Knowledge-base backup and restore.
 - [ ] Retrieval and citation evaluation fixtures.
+- [x] Cap the lexical index size and per-document chunk count to bound local storage and memory.
 
 **Acceptance:** answers cite source files and locations where available; unsupported and scanned-only documents are reported honestly.
 

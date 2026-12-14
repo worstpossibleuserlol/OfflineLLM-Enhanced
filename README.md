@@ -90,7 +90,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | File integrity | Bounded private copy, MIME type, size, SHA-256, safe path validation and stale orphan cleanup |
 | Chat history | Message attachment metadata persisted through a Room migration |
 | Documents | Text/source, text PDF, DOCX, XLSX and PPTX extraction with limits |
-| Retrieval | Local chunk index, lexical ranking and source-labelled excerpts |
+| Retrieval | Local chunk index capped at 32 MiB / 20,000 chunks, lexical ranking and source-labelled excerpts |
 | Voice input | Android on-device speech recognizer when the device provides one |
 | Voice output | Existing Android TTS with speech-rate and pitch controls |
 | Assistants | Create, edit, select, delete and bounded JSON import/export for encrypted system-prompt profiles |
