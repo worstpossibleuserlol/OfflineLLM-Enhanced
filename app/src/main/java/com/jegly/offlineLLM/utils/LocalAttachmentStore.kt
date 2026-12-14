@@ -1,6 +1,14 @@
 package com.jegly.offlineLLM.utils
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.TimeUnit
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Xml
@@ -271,6 +279,10 @@ object DocumentTextExtractor {
     private const val MAX_OFFICE_SHEETS = 24
     private const val MAX_PDF_BYTES = 40L * 1024L * 1024L
     private const val MAX_PDF_PAGES = 80
+    private const val MIN_SELECTABLE_PDF_CHARS = 40
+    private const val MAX_OCR_PAGES = 12
+    private const val MAX_OCR_EDGE = 1440
+    private const val OCR_TIMEOUT_SECONDS = 30L
     private const val MAX_ARCHIVE_BYTES = 100L * 1024L * 1024L
 
     private val plainTextExtensions = setOf(
@@ -315,7 +327,7 @@ object DocumentTextExtractor {
 
     private fun extractPdf(file: File): String? {
         if (file.length() > MAX_PDF_BYTES) return null
-        PDDocument.load(file).use { document ->
+        val selectableText = PDDocument.load(file).use { document ->
             val pageCount = minOf(document.numberOfPages, MAX_PDF_PAGES)
             if (pageCount == 0) return null
             val stripper = PDFTextStripper()
@@ -329,7 +341,60 @@ object DocumentTextExtractor {
                     if (output.length >= MAX_TEXT_CHARS) break
                 }
             }
+            output.toString().take(MAX_TEXT_CHARS)
+        }
+
+        // Text-layer PDFs remain on the fast PDFBox path. Scanned PDFs get a bounded
+        // local OCR pass using the bundled Latin recognizer; there is no cloud fallback.
+        val readableCharacters = selectableText.count { it.isLetterOrDigit() }
+        if (readableCharacters >= MIN_SELECTABLE_PDF_CHARS) return selectableText
+        val recognized = runCatching { extractScannedPdf(file) }.getOrNull().orEmpty()
+        return when {
+            recognized.isBlank() -> selectableText.takeIf { it.isNotBlank() }
+            selectableText.isBlank() -> recognized.take(MAX_TEXT_CHARS)
+            else -> (selectableText + "\n" + recognized).take(MAX_TEXT_CHARS)
+        }
+    }
+
+    private fun extractScannedPdf(file: File): String {
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(descriptor)
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            val output = StringBuilder()
+            val pages = minOf(renderer.pageCount, MAX_OCR_PAGES)
+            for (index in 0 until pages) {
+                val page = renderer.openPage(index)
+                try {
+                    val longestEdge = maxOf(page.width, page.height).coerceAtLeast(1)
+                    val scale = minOf(1.0, MAX_OCR_EDGE.toDouble() / longestEdge.toDouble())
+                    val width = (page.width * scale).toInt().coerceAtLeast(1)
+                    val height = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val result = Tasks.await(
+                            recognizer.process(InputImage.fromBitmap(bitmap, 0)),
+                            OCR_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                        )
+                        if (result.text.isNotBlank()) {
+                            output.append("Page ").append(index + 1).append('\n')
+                                .append(result.text).append('\n')
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                } finally {
+                    page.close()
+                }
+                if (output.length >= MAX_TEXT_CHARS) break
+            }
             return output.toString().take(MAX_TEXT_CHARS)
+        } finally {
+            recognizer.close()
+            renderer.close()
+            descriptor.close()
         }
     }
 
