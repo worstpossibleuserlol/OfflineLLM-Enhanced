@@ -79,3 +79,8 @@ The most recent Android CI run (49176381069) failed in the Android SDK setup act
 No successful Android/NDK build or physical-device test is claimed yet. Treat the multimodal path as experimental until CI and real model/projector tests pass on CPU and Vulkan devices.
 
 Required native toolchain follows upstream: Android SDK API 37, NDK 27.2.12479018, CMake, the llama.cpp submodule, Vulkan-Headers and SPIRV-Headers. Performance and memory claims must be measured on actual hardware.
+
+
+## Latest build diagnosis
+
+The Android SDK/toolchain setup now completes and Gradle reaches KSP. The first application build stops in Hilt because its transitive Kotlin metadata reader only accepts metadata through 2.4.0 while the project compiler emits 2.5.0. The KSP configuration now explicitly includes the matching `org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0` reader, following the Dagger/Hilt compatibility workaround. A fresh CI build is required to confirm the fix and reveal any subsequent Kotlin/native issues.
