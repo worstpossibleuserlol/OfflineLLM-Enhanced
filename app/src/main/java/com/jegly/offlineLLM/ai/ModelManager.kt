@@ -113,7 +113,7 @@ class ModelManager(
             ModelImportPolicy.atomicReplaceStagedFile(staging, modelFile)
             stagedFile = null
 
-            val modelInfo = try {
+            try {
                 registerModelIfNeeded(modelFile, isBundled = true, sha256Override = fingerprint)
             } catch (e: Exception) {
                 modelFile.delete()
