@@ -38,6 +38,11 @@ object NeuralTtsModelPolicy {
         require(text.isNotBlank()) { "There is no text to synthesize." }
         require(text.length <= 4_000) { "Neural TTS is limited to 4,000 characters per request." }
     }
+
+    /** Settings and UI state helper: a missing or malformed model is simply unavailable. */
+    fun runCatchingInspect(directoryPath: String): Boolean =
+        directoryPath.isNotBlank() && runCatching { inspect(File(directoryPath)) }.isSuccess
+
 }
 
 /** Local Sherpa-ONNX VITS speech synthesis. Model weights are imported by the user. */
