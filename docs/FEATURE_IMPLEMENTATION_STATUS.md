@@ -51,8 +51,9 @@ This document reports what exists in the Android source tree, what is experiment
 - Chat export/import, conversation search, assistant profiles and opt-in user-authored local memory are implemented.
 
 ### GPU benchmarks and device diagnostics
-- The code records benchmark history and device/runtime metadata, and includes Mali/Adreno-aware device reporting and model-fit guidance.
-- This is not yet a verified device-specific performance database. No real Mali/Adreno SKU benchmark matrix or claims of faster inference are made without measurements on the named device, model, quantization, context and backend.
+- Settings includes an explicit on-device benchmark action. It runs the currently loaded model with a 128-token prompt, 32 generated tokens and two repetitions, then stores the result with manufacturer/device, SoC, GPU label, backend and model metadata.
+- The bounded history store keeps up to 40 records in app-private storage. Mali/Adreno-aware compatibility advice and benchmark-history policies have unit tests.
+- This is per-device measurement infrastructure, not a verified cross-device performance database. No published Mali/Adreno SKU matrix or claims of faster inference are made without measurements on the named device, model, quantization, context and backend. GPU driver versions are not currently recorded in each benchmark result.
 - Vulkan availability alone is not treated as proof that Vulkan is faster.
 
 ### Reliability and tests
@@ -73,7 +74,7 @@ This document reports what exists in the Android source tree, what is experiment
 - **Physical-device Mali/Adreno benchmark matrix:** not collected. Device telemetry and benchmark history infrastructure do not constitute measured results.
 - **Runtime switching across llama.cpp, MLC-LLM and MNN:** not implemented.
 - Whisper and neural TTS model weights are user-imported, not preloaded into the APK. A successful Android build does not prove every model/voice works on every phone.
-- No exhaustive Android-version/device migration sweep, fuzzing campaign, native race detector, or physical-device thermal/low-memory stress campaign has been completed.
+- Room migration contract tests and bounded stress tests exist, but no exhaustive Android-version/device migration sweep, parser fuzzing campaign, native race detector, or physical-device thermal/low-memory stress campaign has been completed.
 - The experimental llama.cpp mtmd image/audio path still requires matching model/projector testing on physical devices.
 - OCR quality is not claimed for handwriting, non-Latin scripts, poor scans or PDFs beyond the page/render limits.
 - The current CI workflow builds a debug APK and runs JVM unit tests. It does not replace instrumented tests on an Android device or real-model runtime tests.

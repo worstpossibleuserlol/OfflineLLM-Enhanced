@@ -100,6 +100,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Voice | Whisper.cpp local transcription and Sherpa-ONNX VITS neural TTS in Speech Studio; model weights are user-imported |
 | Structured tools | Grammar-constrained JSON function calls, registered tools, runtime validation and explicit user approval |
 | Chat editing | Branch from a message and edit/regenerate a user turn; branch attachment bytes must be reattached |
+| Device benchmark | Settings runs a 128-token prompt / 32-token generation / 2-repetition benchmark and stores the result with device, SoC, GPU, backend and model metadata |
 | Assistants | Encrypted named profiles with bounded JSON import/export |
 | Memory | Opt-in user-authored notes in encrypted settings; edit/delete controls and a strict total prompt budget |
 | Diagnostics | Copyable device/model report plus a bounded local last-crash report; no automatic uploads or chat contents |
@@ -201,14 +202,20 @@ The detailed backlog contains model management, runtime adapters, hardware, mult
 ## 🧱 Architecture
 
     Compose UI
+       |--------------------------|
+    Chat / Settings       Model Catalogue / Speech Studio
+       |                          |
+    Room + ChatRepository     Hugging Face / Whisper / VITS
+       |                          |
+    Local Attachment Store   Resumable GGUF downloads
        |
-    Chat / Settings ViewModels
-       |--------------------|
-     Room             Local file store
-                          |
-                  Extraction + chunk index
-                          |
-                    Local retrieval
+    Text extraction + scanned-PDF OCR
+       |
+    Local chunk index
+       |-------------------------------|
+    Lexical retrieval          ONNX sentence embeddings
+       |-------------------------------|
+                   Hybrid RAG
 
     ChatViewModel -> ModelManager -> InferenceEngine
                                       |
@@ -217,6 +224,8 @@ The detailed backlog contains model management, runtime adapters, hardware, mult
                                      JNI
                                     /   \
                               llama.cpp  mtmd
+
+    MLC-LLM and MNN adapters are not wired into this runtime path yet.
 
 The upstream module layout remains:
 
