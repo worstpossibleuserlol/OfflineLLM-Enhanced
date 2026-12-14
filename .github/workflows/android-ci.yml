@@ -111,7 +111,8 @@ jobs:
           for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
             unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/libsmollm.so"
             unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/libggml-vulkan.so"
-            unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/libwhisper.so"
+            # Whisper.cpp is built statically (BUILD_SHARED_LIBS=OFF) and linked
+            # into libsmollm.so, so a separate libwhisper.so is not expected.
           done
 
       - name: Upload debug and unsigned release APKs
