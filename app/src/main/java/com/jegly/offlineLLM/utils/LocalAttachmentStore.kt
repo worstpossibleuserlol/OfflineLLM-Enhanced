@@ -459,25 +459,21 @@ object DocumentTextExtractor {
                     val width = (page.width * scale).toInt().coerceAtLeast(1)
                     val height = (page.height * scale).toInt().coerceAtLeast(1)
                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    var handedToRecognizer = false
                     try {
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val task = try {
-                            recognizer.process(InputImage.fromBitmap(bitmap, 0))
-                        } catch (failure: Exception) {
-                            bitmap.recycle()
-                            throw failure
-                        }
+                        val task = recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                        handedToRecognizer = true
                         val result = awaitOcrTask(task) { bitmap.recycle() }
                         if (result.text.isNotBlank()) {
                             output.append("Page ").append(index + 1).append('\n')
                                 .append(result.text).append('\n')
                         }
-                    } catch (failure: Exception) {
-                        // If OCR failed before a task took ownership of the bitmap,
-                        // make sure it is released; an in-flight task owns its own
-                        // deferred cleanup through awaitOcrTask.
-                        if (!bitmap.isRecycled) bitmap.recycle()
-                        throw failure
+                    } finally {
+                        // If rendering or recognizer initialization failed before a
+                        // task took ownership, release synchronously. Once handed
+                        // off, awaitOcrTask owns cleanup, including timeout cases.
+                        if (!handedToRecognizer && !bitmap.isRecycled) bitmap.recycle()
                     }
                 } finally {
                     page.close()
