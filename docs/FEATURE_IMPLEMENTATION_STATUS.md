@@ -24,13 +24,14 @@ This document reports what exists in the Android source tree, what is experiment
 ### Documents, OCR and retrieval
 - Bounded extraction supports plain text/source formats, eligible PDFs and Open XML DOCX/XLSX/PPTX documents.
 - Scanned/image-only PDFs receive a local OCR fallback using Android PdfRenderer and the ML Kit Latin text recognizer.
+- Raster image attachments (PNG, JPG/JPEG, WebP and GIF) receive a separate on-device ML Kit Latin OCR pass when the source is at most 20 MiB and 100 megapixels; the decoded bitmap is downscaled to a 1440-pixel maximum edge, recognition is limited to 30 seconds, and indexed OCR output is capped at 20,000 characters per image. This extracts visible text only, not scene/object understanding; vision understanding still requires a compatible model and matching .mmproj projector.
 - OCR is deliberately bounded: up to 12 scanned pages per PDF, 1440-pixel maximum rendered edge and a 30-second per-page recognizer wait.
 - Documents are split into overlapping chunks in an app-private index capped at 32 MiB and 20,000 chunks.
 - Local lexical ranking is available even without an embedding model.
 - Optional semantic retrieval uses a user-imported ONNX sentence-embedding model and WordPiece vocabulary. The hybrid retriever combines the semantic representation with local lexical features and returns source-labelled excerpts.
 - Semantic weights are not downloaded automatically. The ONNX model and vocab must be imported by the user.
 - This is a bounded local JSON chunk index, not a separate production vector-database service. Local reranking/evaluation and rich page/slide/cell citations are not complete.
-- Scanned image attachments are not the same thing as scanned-PDF OCR; the verified OCR path described here is for PDF pages.
+- Image OCR and scanned-PDF OCR are separate bounded paths. Image OCR recognizes visible Latin-script text from supported raster attachments only; it is not general-purpose image captioning and does not replace a vision projector.
 
 ### Speech and voice
 - The Whisper.cpp native runtime is included through the project's native build/submodule and exposed through Speech Studio.
@@ -63,11 +64,11 @@ This document reports what exists in the Android source tree, what is experiment
 - Native inference load/generate/unload operations are serialized; GPU model-load failure can retry on CPU.
 - JNI entry points convert C++ exceptions into Java exceptions before they cross the JNI boundary; native handles are checked, and duplicate/empty model handles are rejected by the Kotlin wrapper.
 - MLC package inspection restricts model-library identifiers to bounded plain names; empty MLC/MNN weight files are rejected.
-- A bounded local crash report is written before Android's previous uncaught-exception handler is invoked. Reports are not uploaded automatically and exclude chat/attachment bodies.
+- A bounded local crash report is written before Android's previous uncaught-exception handler is invoked. Reports include app version, Android/device and bounded exception metadata, are not uploaded automatically and exclude chat/attachment bodies.
 - Semantic embedding operations now share a lifecycle lock with ONNX session disposal, avoiding teardown of an ONNX native session while an embedding call is in flight.
 - Failed ONNX session validation closes the just-created native session before reporting the invalid model.
 - ONNX output tensor dimensions are checked as positive bounded values before buffer indexing/allocation.
-- Automated tests cover Hugging Face metadata parsing, JSON Schema grammar/validation, ONNX tokenizer/vector behavior, migration contracts, attachment path/cleanup policies, benchmark policy/export, atomic file replacement, neural TTS model validation, local hybrid-retrieval stress and model compatibility stress, queue registration/idempotence, tool-audit privacy bounds and MLC/MNN package validation.
+- Automated tests cover Hugging Face metadata parsing, JSON Schema grammar/validation, ONNX tokenizer/vector behavior, migration contracts, attachment path/cleanup policies, image OCR byte/pixel/sampling policy, benchmark policy/export, atomic file replacement, neural TTS model validation, local hybrid-retrieval stress and model compatibility stress, queue registration/idempotence, tool-audit privacy bounds and MLC/MNN package validation.
 - A deterministic interrupted-download/resume regression test verifies Range/If-Range continuation and final integrity checks. The local tool audit stores bounded outcomes only, not prompts, arguments, results, attachment contents or paths.
 - Voice output replacement keeps the previous validated WAV until the newly synthesized WAV is complete and atomically published.
 
@@ -82,7 +83,7 @@ This document reports what exists in the Android source tree, what is experiment
 - Room migration contract tests and bounded stress tests exist, but no exhaustive Android-version/device migration sweep, parser fuzzing campaign, native race detector, or physical-device thermal/low-memory stress campaign has been completed.
 - The experimental llama.cpp mtmd image/audio path still requires matching model/projector testing on physical devices.
 - OCR quality is not claimed for handwriting, non-Latin scripts, poor scans or PDFs beyond the page/render limits.
-- CI runs JVM unit tests and Android lint, builds debug and unsigned/minified release APKs, verifies package metadata and expected arm64 native libraries, and uploads APKs plus SHA-256 checksums. The manual Release workflow now requires a persistent signing keystore from four GitHub Actions secrets, verifies the signed APK, and publishes a SHA-256 file plus build manifest on a draft release. The repository owner must configure those secrets before a signed draft can be produced. CI's unsigned release build does not replace instrumented tests on arm64 hardware or real-model inference tests.
+- CI runs debug and release JVM unit tests plus Android lint, builds debug, Android-test and unsigned/minified release APKs, checks 16 KB ELF LOAD alignment for every packaged arm64 shared library, verifies APK ZIP alignment, package metadata and required native libraries, and uploads APKs plus SHA-256 checksums. The manual Release workflow also runs release tests/lint and verifies the signed APK signature, package metadata, ZIP/ELF page alignment and required runtime libraries before creating a draft with a SHA-256 file and build manifest. It requires a persistent signing keystore from four GitHub Actions secrets; the repository owner must configure those secrets before a signed draft can be produced. CI's unsigned release build does not replace instrumented tests on arm64 hardware or real-model inference tests.
 
 ## Current crash/build work
 
