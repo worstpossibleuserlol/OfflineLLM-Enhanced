@@ -289,6 +289,12 @@ class ModelManager(
         return inferenceEngine.getGpuDeviceInfo()
     }
 
+    /** Raw Vulkan driver and physical-device identifiers; empty when unavailable. */
+    fun getGpuDriverInfo(): String {
+        ensureBackendsLoaded()
+        return inferenceEngine.getGpuDriverInfo()
+    }
+
     /**
      * Registered ggml backends and the CPU feature variant picked for this device.
      * Intended for the settings/about screen so slow-inference reports can name the
