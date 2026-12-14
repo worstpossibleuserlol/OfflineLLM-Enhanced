@@ -224,7 +224,7 @@ class LocalAttachmentStore(private val context: Context) {
             }
             if (allDeleted && directory.delete()) removed++
         }
-        removed
+        return removed
     }
 
     fun fileFor(attachment: StoredAttachment): File = fileFor(context, attachment)

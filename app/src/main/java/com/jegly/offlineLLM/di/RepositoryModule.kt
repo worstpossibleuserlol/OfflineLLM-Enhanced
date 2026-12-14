@@ -1,5 +1,6 @@
 package com.jegly.offlineLLM.di
 
+import com.jegly.offlineLLM.data.local.ChatDatabase
 import com.jegly.offlineLLM.data.local.dao.ConversationDao
 import com.jegly.offlineLLM.data.local.dao.MessageDao
 import com.jegly.offlineLLM.data.local.dao.ModelDao
@@ -20,5 +21,6 @@ object RepositoryModule {
         conversationDao: ConversationDao,
         messageDao: MessageDao,
         modelDao: ModelDao,
-    ): ChatRepository = ChatRepository(conversationDao, messageDao, modelDao)
+        database: ChatDatabase,
+    ): ChatRepository = ChatRepository(conversationDao, messageDao, modelDao, database)
 }
