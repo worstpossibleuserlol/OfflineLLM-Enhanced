@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption
  * replaces an existing model file just because its display name is the same.
  */
 object ModelImportPolicy {
+    private const val DEFAULT_STAGING_MAX_AGE_MILLIS = 24L * 60L * 60L * 1000L
     private val safeStem = Regex("[^A-Za-z0-9._-]+")
 
     fun sanitizeGgufFileName(displayName: String?): String? {
@@ -50,12 +51,25 @@ object ModelImportPolicy {
      * Recognizes only this app's temporary model-import files. Network download
      * partials use a different naming scheme and must be retained for resume.
      */
-    fun isAbandonedImportStagingFile(file: File, modelsDirectory: File): Boolean {
+    fun isAbandonedImportStagingFile(
+        file: File,
+        modelsDirectory: File,
+        nowMillis: Long = System.currentTimeMillis(),
+        staleAfterMillis: Long = DEFAULT_STAGING_MAX_AGE_MILLIS
+    ): Boolean {
+        if (staleAfterMillis <= 0L) return false
         val root = runCatching { modelsDirectory.canonicalFile }.getOrNull() ?: return false
         val candidate = runCatching { file.canonicalFile }.getOrNull() ?: return false
         if (candidate.parentFile != root || !candidate.isFile || candidate.extension != "part") return false
         val name = candidate.name
-        return name.startsWith(".model-import-") || name.startsWith(".bundled-model-")
+        if (!name.startsWith(".model-import-") && !name.startsWith(".bundled-model-")) return false
+
+        // A second ModelManager can be created while an import is in progress.
+        // Preserve recent staging files; only clean files old enough to be from a
+        // process that is very unlikely still to be running.
+        val modified = candidate.lastModified()
+        if (modified <= 0L || modified > nowMillis) return false
+        return nowMillis - modified >= staleAfterMillis
     }
 
     /**
