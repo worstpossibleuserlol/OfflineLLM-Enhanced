@@ -322,5 +322,17 @@ class InferenceEngine {
         }
     }
 
+    /** Append a user-approved tool result while holding the native context lock. */
+    suspend fun appendConversationMessage(role: String, content: String) {
+        require(role in setOf("user", "assistant", "system", "tool")) { "Unsupported conversation role." }
+        require(content.length <= 32_768) { "Conversation message is too long." }
+        check(isModelLoaded.get()) { "Model is not loaded." }
+        check(!generationReserved.get() && !isGenerating) { "Cannot append while generation is active." }
+        nativeMutex.withLock {
+            check(isModelLoaded.get()) { "Model was unloaded before the message could be appended." }
+            instance.addChatMessage(role, content)
+        }
+    }
+
     fun isReady(): Boolean = isModelLoaded.get() && !isGenerating
 }
