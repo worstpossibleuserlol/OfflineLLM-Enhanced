@@ -6,6 +6,65 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val sherpaAar = layout.projectDirectory.file("libs/sherpa-onnx-2.0.4.aar").asFile
+val sherpaAarSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
+val fetchSherpaAar = tasks.register("fetchSherpaOnnxAar") {
+    outputs.file(sherpaAar)
+    doLast {
+        fun sha256(file: File): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+        if (sherpaAar.isFile && sha256(sherpaAar) == sherpaAarSha256) return@doLast
+
+        sherpaAar.parentFile.mkdirs()
+        val temporary = File(sherpaAar.parentFile, sherpaAar.name + ".download")
+        temporary.delete()
+        val connection = java.net.URL(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
+        ).openConnection() as java.net.HttpURLConnection
+        try {
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 120_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "OfflineLLM-Enhanced-build/1.0")
+            check(connection.responseCode in 200..299) {
+                "Could not download the pinned Sherpa-ONNX Android AAR (HTTP ${connection.responseCode})."
+            }
+            connection.inputStream.use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+        } finally {
+            connection.disconnect()
+        }
+        val actualHash = sha256(temporary)
+        check(actualHash == sherpaAarSha256) {
+            temporary.delete()
+            "Sherpa-ONNX AAR SHA-256 mismatch: ${actualHash}"
+        }
+        check(!sherpaAar.exists() || sherpaAar.delete()) {
+            temporary.delete()
+            "Could not replace the previous Sherpa-ONNX AAR."
+        }
+        check(temporary.renameTo(sherpaAar)) {
+            temporary.delete()
+            "Could not finalize the Sherpa-ONNX AAR."
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(fetchSherpaAar)
+}
+
 android {
     namespace = "com.jegly.offlineLLM"
 
@@ -79,8 +138,9 @@ dependencies {
 
     // Local PDF text extraction and bundled on-device Latin-script OCR.
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-    // Sherpa-ONNX bundles local neural speech synthesis and native Android runtime.
-    implementation("com.github.k2-fsa:sherpa-onnx:2.0.4")
+    // Sherpa-ONNX is distributed as a pinned release AAR, not a Maven/JitPack coordinate.
+    // The task below downloads it from the official release and verifies its SHA-256.
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
