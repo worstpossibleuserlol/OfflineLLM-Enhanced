@@ -152,7 +152,7 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.version }}
           CODE: ${{ steps.ver.outputs.code }}
-        run: ./gradlew --no-daemon :app:assembleRelease -PappVersionCode="$CODE" -PappVersionName="$VERSION"
+        run: ./gradlew --no-daemon testReleaseUnitTest lintRelease :app:assembleRelease -PappVersionCode="$CODE" -PappVersionName="$VERSION"
 
       - name: Verify APK signature and create release manifest
         env:
@@ -162,7 +162,39 @@ jobs:
           set -euo pipefail
           source_apk="app/build/outputs/apk/release/app-release.apk"
           test -s "$source_apk"
+          aapt="$ANDROID_HOME/build-tools/37.0.0/aapt"
+          badging="$("$aapt" dump badging "$source_apk")"
+          printf '%s\\n' "$badging" | grep -F "package: name='com.jegly.offlineLLM'"
+          printf '%s\\n' "$badging" | grep -F "sdkVersion:'33'"
+          printf '%s\\n' "$badging" | grep -F "targetSdkVersion:'37'"
+          printf '%s\\n' "$badging" | grep -F "native-code: 'arm64-v8a'"
+          unzip -t "$source_apk" >/dev/null
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 -v 4 "$source_apk"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$source_apk"
+
+          ndk="$(grep -oP 'ndkVersionPinned = "\\K[^"]+' smollm/build.gradle.kts)"
+          readelf="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          test -x "$readelf"
+          extracted="$(mktemp -d)"
+          trap 'rm -rf "$extracted"' EXIT
+          unzip -q "$source_apk" 'lib/arm64-v8a/*.so' -d "$extracted"
+          count=0
+          while IFS= read -r -d '' library; do
+            count=$((count + 1))
+            alignments="$("$readelf" -lW "$library" | awk '$1 == "LOAD" { print $NF }')"
+            test -n "$alignments" || { echo "No LOAD segments found in $library" >&2; exit 1; }
+            while IFS= read -r alignment; do
+              value=$((alignment))
+              if (( value < 16384 )); then
+                echo "16 KB page-size failure: $library has PT_LOAD alignment $alignment" >&2
+                exit 1
+              fi
+            done <<< "$alignments"
+          done < <(find "$extracted/lib/arm64-v8a" -type f -name '*.so' -print0)
+          test "$count" -gt 0
+          unzip -Z1 "$source_apk" | grep -Fx "lib/arm64-v8a/libsmollm.so"
+          unzip -Z1 "$source_apk" | grep -Fx "lib/arm64-v8a/libggml-vulkan.so"
+
           apk="${GITHUB_REPOSITORY#*/}-$VERSION.apk"
           cp "$source_apk" "$apk"
           sha256sum "$apk" > "$apk.sha256"
