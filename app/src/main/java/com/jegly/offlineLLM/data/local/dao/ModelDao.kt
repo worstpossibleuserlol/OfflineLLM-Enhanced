@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
 import kotlinx.coroutines.flow.Flow
 
@@ -24,6 +25,9 @@ interface ModelDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(model: ModelInfo): Long
+
+    @Update
+    suspend fun update(model: ModelInfo)
 
     @Query("DELETE FROM models WHERE id = :id")
     suspend fun delete(id: Long)
