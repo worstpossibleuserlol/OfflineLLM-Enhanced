@@ -8,8 +8,6 @@ import com.jegly.offlineLLM.data.repository.SettingsRepository
 import com.jegly.offlineLLM.utils.DeviceRuntimeInspector
 import com.jegly.offlineLLM.smollm.GGUFReader
 import com.jegly.offlineLLM.smollm.SmolLM
-import com.jegly.offlineLLM.utils.ModelOptimizationPolicy
-import com.jegly.offlineLLM.ai.ModelPowerMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -324,7 +322,7 @@ class ModelManager(
         ensureBackendsLoaded()
 
         val savedPowerMode = settingsRepository.getModelPowerMode(ModelOptimizationPolicy.modelKey(model))
-            ?.let(ModelPowerMode::fromStorage)
+            ?.let { ModelPowerMode.fromStorage(it) }
         val modelTuning = savedPowerMode?.let { mode ->
             runCatching {
                 val runtimeReport = DeviceRuntimeInspector.inspect(context, getGpuDeviceInfo())

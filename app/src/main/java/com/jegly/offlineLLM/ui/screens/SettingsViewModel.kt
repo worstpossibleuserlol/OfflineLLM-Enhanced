@@ -1246,7 +1246,7 @@ class SettingsViewModel @Inject constructor(
 
     fun savedModelPowerMode(model: ModelInfo): ModelPowerMode? =
         settingsRepository.getModelPowerMode(ModelOptimizationPolicy.modelKey(model))
-            ?.let(ModelPowerMode::fromStorage)
+            ?.let { ModelPowerMode.fromStorage(it) }
 
     fun exportChats(uri: Uri) {
         viewModelScope.launch {
