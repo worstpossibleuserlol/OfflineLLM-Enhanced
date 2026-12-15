@@ -103,9 +103,6 @@ class ModelCatalogViewModel @Inject constructor(
                         return@withLock
                     }
                     val updated = current + file
-                    require(updated.size <= ModelDownloadQueueStore.MAX_QUEUED_DOWNLOADS) {
-                        "The queue is limited to ${ModelDownloadQueueStore.MAX_QUEUED_DOWNLOADS} models."
-                    }
                     withContext(Dispatchers.IO) { queueStore.save(updated) }
                     _state.update { it.copy(downloadQueue = updated, error = null, status = "Added ${file.filename} to the queue.") }
                 }
