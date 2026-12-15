@@ -19,6 +19,7 @@ import com.jegly.offlineLLM.data.repository.SettingsRepository
 import com.jegly.offlineLLM.utils.AtomicFilePublisher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -365,6 +366,15 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
     fun stopTraining() {
         sessionJob?.cancel()
         inferenceEngine.stopGeneration()
+    }
+
+    /** Wait for model unload and chat-model restoration state before leaving the Studio. */
+    suspend fun stopTrainingAndWait() {
+        val activeJob = sessionJob ?: return
+        if (activeJob.isActive) {
+            inferenceEngine.stopGeneration()
+            activeJob.cancelAndJoin()
+        }
     }
 
     fun resetProgress() {

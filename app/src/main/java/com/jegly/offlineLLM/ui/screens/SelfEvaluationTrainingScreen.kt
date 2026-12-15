@@ -1,5 +1,6 @@
 package com.jegly.offlineLLM.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,11 +39,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
@@ -59,13 +62,25 @@ fun SelfEvaluationTrainingScreen(
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/x-ndjson")
     ) { uri -> uri?.let(viewModel::exportJsonl) }
+    val scope = rememberCoroutineScope()
+    var isLeaving by remember { mutableStateOf(false) }
+    val leaveStudio: () -> Unit = {
+        if (!isLeaving) {
+            isLeaving = true
+            scope.launch {
+                viewModel.stopTrainingAndWait()
+                onNavigateBack()
+            }
+        }
+    }
+    BackHandler(enabled = !isLeaving) { leaveStudio() }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Self-Evaluation-Training") },
                 navigationIcon = {
-                    androidx.compose.material3.IconButton(onClick = onNavigateBack) {
+                    androidx.compose.material3.IconButton(onClick = leaveStudio, enabled = !isLeaving) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
