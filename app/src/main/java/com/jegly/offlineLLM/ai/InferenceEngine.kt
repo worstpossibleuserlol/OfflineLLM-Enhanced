@@ -307,6 +307,11 @@ class InferenceEngine {
         if (isModelLoaded.get()) instance.requestBenchmarkStop()
     }
 
+    /** Clear the native pause signal before starting or resuming a benchmark. */
+    fun prepareBenchmark() {
+        if (isModelLoaded.get()) instance.prepareBenchmark()
+    }
+
     /** Clear any retained partial benchmark session before a fresh run. */
     suspend fun resetBenchmark() {
         nativeMutex.withLock {
