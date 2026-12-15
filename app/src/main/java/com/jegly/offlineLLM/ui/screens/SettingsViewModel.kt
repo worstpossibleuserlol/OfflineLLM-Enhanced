@@ -352,25 +352,25 @@ class SettingsViewModel @Inject constructor(
                 val vulkanVersion = runtimeSnapshot.vulkanVersion ?: "not detected"
                 val activeModel = _uiState.value.activeModel
                 val report = buildString {
-                    append("Device: ").append(device).append('\\n')
-                    append("SoC: ").append(soc).append('\\n')
+                    append("Device: ").append(device).append('\n')
+                    append("SoC: ").append(soc).append('\n')
                     append("Android: ").append(Build.VERSION.RELEASE)
-                        .append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n")
-                    append("Vulkan feature version: ").append(vulkanVersion).append('\\n')
+                        .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+                    append("Vulkan feature version: ").append(vulkanVersion).append('\n')
                     append("Vulkan physical device / raw driver: ")
-                        .append(gpuDriverInfo.ifBlank { "not available" }).append('\\n')
-                    append("Thermal state: ").append(runtimeSnapshot.thermalStatus).append('\\n')
+                        .append(gpuDriverInfo.ifBlank { "not available" }).append('\n')
+                    append("Thermal state: ").append(runtimeSnapshot.thermalStatus).append('\n')
                     append("RAM at benchmark start: ")
                         .append(runtimeSnapshot.availableRamBytes / (1024L * 1024L))
                         .append(" MiB available / ")
                         .append(runtimeSnapshot.totalRamBytes / (1024L * 1024L))
-                        .append(" MiB total\\n")
-                    append("Model: ").append(activeModel?.name ?: "Unknown").append('\\n')
-                    append("GPU: ").append(_uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" }).append('\\n')
-                    append("Backend: ").append(_uiState.value.backendInfo.ifBlank { "Unavailable" }).append('\\n')
-                    append("Test: 128 prompt tokens / 32 generation tokens / 2 repetitions\\n\\n")
+                        .append(" MiB total\n")
+                    append("Model: ").append(activeModel?.name ?: "Unknown").append('\n')
+                    append("GPU: ").append(_uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" }).append('\n')
+                    append("Backend: ").append(_uiState.value.backendInfo.ifBlank { "Unavailable" }).append('\n')
+                    append("Test: 128 prompt tokens / 32 generation tokens / 2 repetitions\n\n")
                     append(nativeResult)
-                    append("\\n\\nThis is a measurement from this device and selected backend, not a cross-device ranking.")
+                    append("\n\nThis is a measurement from this device and selected backend, not a cross-device ranking.")
                 }
                 val record = DeviceBenchmarkRecord(
                     timestampMillis = System.currentTimeMillis(),
