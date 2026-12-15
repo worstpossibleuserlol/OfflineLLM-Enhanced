@@ -541,10 +541,14 @@ fun SettingsScreen(
             ) {
                 Button(
                     onClick = {
-                        if (uiState.isBenchmarkRunning) viewModel.stopOnDeviceBenchmark()
-                        else viewModel.runOnDeviceBenchmark()
+                        when {
+                            uiState.isBenchmarkStopping -> viewModel.resumeOnDeviceBenchmark()
+                            uiState.isBenchmarkRunning -> viewModel.stopOnDeviceBenchmark()
+                            uiState.isBenchmarkPaused -> viewModel.resumeOnDeviceBenchmark()
+                            else -> viewModel.runOnDeviceBenchmark()
+                        }
                     },
-                    enabled = uiState.activeModel != null && !uiState.isBenchmarkStopping,
+                    enabled = uiState.activeModel != null,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(

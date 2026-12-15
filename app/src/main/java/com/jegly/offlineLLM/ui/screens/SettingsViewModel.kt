@@ -122,6 +122,7 @@ class SettingsViewModel @Inject constructor(
     private var benchmarkJob: Job? = null
     @Volatile private var benchmarkStopRequested = false
     @Volatile private var benchmarkResetRequested = false
+    @Volatile private var benchmarkResumeRequested = false
     private val toolExecutionAuditStore = ToolExecutionAuditStore(File(application.filesDir, "tool-execution-audit.json"))
     private val _uiState = MutableStateFlow(loadState().copy(
         benchmarkHistory = benchmarkHistoryStore.load(),
@@ -298,6 +299,7 @@ class SettingsViewModel @Inject constructor(
 
         benchmarkStopRequested = false
         benchmarkResetRequested = false
+        benchmarkResumeRequested = false
         modelManager.prepareBenchmark()
         _uiState.update {
             it.copy(
@@ -436,6 +438,15 @@ class SettingsViewModel @Inject constructor(
                 }
             } finally {
                 benchmarkJob = null
+                // A Resume tap received while native code was reaching its safe
+                // pause boundary is honored as soon as this run releases the job.
+                if (benchmarkResumeRequested &&
+                    _uiState.value.isBenchmarkPaused &&
+                    !benchmarkResetRequested
+                ) {
+                    benchmarkResumeRequested = false
+                    runOnDeviceBenchmark()
+                }
             }
         }
     }
@@ -447,7 +458,16 @@ class SettingsViewModel @Inject constructor(
         modelManager.requestBenchmarkStop()
     }
 
+    fun resumeOnDeviceBenchmark() {
+        val state = _uiState.value
+        when {
+            state.isBenchmarkStopping -> benchmarkResumeRequested = true
+            state.isBenchmarkPaused && !state.isBenchmarkRunning -> runOnDeviceBenchmark()
+        }
+    }
+
     fun resetOnDeviceBenchmark() {
+        benchmarkResumeRequested = false
         if (_uiState.value.isBenchmarkRunning) {
             benchmarkResetRequested = true
             benchmarkStopRequested = true
@@ -485,6 +505,7 @@ class SettingsViewModel @Inject constructor(
         runCatching { modelManager.resetBenchmark() }
         benchmarkStopRequested = false
         benchmarkResetRequested = false
+        benchmarkResumeRequested = false
         _uiState.update {
             it.copy(
                 isBenchmarkRunning = false,
