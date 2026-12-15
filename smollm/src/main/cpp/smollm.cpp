@@ -459,6 +459,17 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_requestBenchmarkStop(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_jegly_offlineLLM_smollm_SmolLM_prepareBenchmark(
+    JNIEnv* env, jobject /*thiz*/, jlong modelPtr) {
+    try {
+        auto* inference = checkedHandle(env, modelPtr);
+        if (inference != nullptr) inference->prepareBenchmark();
+    } catch (...) {
+        // Preparation is a best-effort atomic flag reset.
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_jegly_offlineLLM_smollm_SmolLM_resetBenchmark(
     JNIEnv* env, jobject /*thiz*/, jlong modelPtr) {
     try {
