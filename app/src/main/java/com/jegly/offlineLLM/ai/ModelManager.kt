@@ -5,8 +5,11 @@ import android.net.Uri
 import com.jegly.offlineLLM.data.local.entities.ModelInfo
 import com.jegly.offlineLLM.data.repository.ChatRepository
 import com.jegly.offlineLLM.data.repository.SettingsRepository
+import com.jegly.offlineLLM.utils.DeviceRuntimeInspector
 import com.jegly.offlineLLM.smollm.GGUFReader
 import com.jegly.offlineLLM.smollm.SmolLM
+import com.jegly.offlineLLM.utils.ModelOptimizationPolicy
+import com.jegly.offlineLLM.ai.ModelPowerMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -320,22 +323,33 @@ class ModelManager(
         inferenceEngine.unloadModel()
         ensureBackendsLoaded()
 
+        val savedPowerMode = settingsRepository.getModelPowerMode(ModelOptimizationPolicy.modelKey(model))
+            ?.let(ModelPowerMode::fromStorage)
+        val modelTuning = savedPowerMode?.let { mode ->
+            val runtimeReport = DeviceRuntimeInspector.inspect(context, getGpuDeviceInfo())
+            ModelOptimizationPolicy.resolve(
+                model = model,
+                report = runtimeReport,
+                mode = mode,
+            )
+        }
+
         val params = SmolLM.InferenceParams(
             temperature = settingsRepository.temperature,
             topP = settingsRepository.topP,
             topK = settingsRepository.topK,
             minP = settingsRepository.minP,
             repeatPenalty = settingsRepository.repeatPenalty,
-            contextSize = settingsRepository.contextSize.toLong(),
-            numThreads = settingsRepository.numThreads,
-            numThreadsBatch = settingsRepository.numThreads.coerceIn(
+            contextSize = (modelTuning?.contextSize ?: settingsRepository.contextSize).toLong(),
+            numThreads = modelTuning?.numThreads ?: settingsRepository.numThreads,
+            numThreadsBatch = (modelTuning?.numThreads ?: settingsRepository.numThreads).coerceIn(
                 1,
                 Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
             ),
-            nGpuLayers = if (settingsRepository.useGpu) settingsRepository.gpuLayers else 0,
-            useMmap = settingsRepository.useMmap,
-            useMlock = settingsRepository.useMlock,
-            kvCacheQ8 = settingsRepository.kvCacheQ8,
+            nGpuLayers = modelTuning?.gpuLayers ?: if (settingsRepository.useGpu) settingsRepository.gpuLayers else 0,
+            useMmap = modelTuning?.useMmap ?: settingsRepository.useMmap,
+            useMlock = modelTuning?.useMlock ?: settingsRepository.useMlock,
+            kvCacheQ8 = modelTuning?.kvCacheQ8 ?: settingsRepository.kvCacheQ8,
             mmprojPath = settingsRepository.multimodalProjectorPath,
         )
 

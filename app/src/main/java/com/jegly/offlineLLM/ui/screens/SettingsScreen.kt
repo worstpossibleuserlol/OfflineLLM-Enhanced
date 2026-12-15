@@ -504,6 +504,11 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(model.name, style = MaterialTheme.typography.bodyLarge)
                             Text("${FileUtils.formatFileSize(model.sizeBytes)} | ctx: ${model.contextSize}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Power: ${viewModel.savedModelPowerMode(model)?.label ?: "Global settings"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             if (model.architecture.isNotBlank()) {
                                 Text(
                                     "${model.architecture} · ${model.tensorCount} tensors",
@@ -1645,6 +1650,70 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {},
+        )
+    }
+
+    // Choose a persistent runtime profile for the newly imported model.
+    uiState.pendingModelOptimization?.let { importedModel ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissPendingModelOptimization() },
+            title = { Text("Optimize ${importedModel.name}") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Choose how much inference workload to allow. This changes context size, CPU threads, GPU layer offload, memory mapping and KV-cache settings for this model only.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    uiState.pendingOptimizationAssessment?.let { fit ->
+                        Text("Device fit: ${fit.level.label}", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Suggested context: ${fit.recommendedContextSize} tokens · suggested CPU threads: ${fit.recommendedCpuThreads}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        fit.recommendations.take(2).forEach { note ->
+                            Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    ModelPowerMode.values().forEach { mode ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = uiState.selectedModelPowerMode == mode,
+                                onClick = { viewModel.selectPendingModelPowerMode(mode) },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(mode.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Maximum still respects memory and thermal safety. It does not overclock or change phone power limits. The GGUF weights are not modified.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.applyPendingModelOptimization() }) {
+                    Text("Apply ${uiState.selectedModelPowerMode.label}")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissPendingModelOptimization() }) {
+                    Text("Use current settings")
+                }
+            },
         )
     }
 

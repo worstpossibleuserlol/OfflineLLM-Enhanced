@@ -9,6 +9,9 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jegly.offlineLLM.ai.ModelManager
+import com.jegly.offlineLLM.ai.ModelPowerMode
+import com.jegly.offlineLLM.ai.ModelOptimizationPolicy
+import com.jegly.offlineLLM.ai.ModelFitAssessment
 import com.jegly.offlineLLM.ai.AssistantProfile
 import com.jegly.offlineLLM.ai.AssistantProfileArchiveCodec
 import com.jegly.offlineLLM.ai.LocalMemoryNote
@@ -26,6 +29,7 @@ import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryStore
 import com.jegly.offlineLLM.utils.DeviceBenchmarkRecord
 import com.jegly.offlineLLM.utils.DeviceBenchmarkHistoryExport
 import com.jegly.offlineLLM.utils.DeviceRuntimeInspector
+import com.jegly.offlineLLM.utils.DeviceRuntimeReport
 import com.jegly.offlineLLM.utils.LocalKnowledgeBase
 import com.jegly.offlineLLM.utils.OnnxSentenceEmbeddingEngine
 import com.jegly.offlineLLM.utils.ToolExecutionAuditEntry
@@ -87,6 +91,9 @@ data class SettingsUiState(
     val gpuDriverInfo: String = "",
     val backendInfo: String = "",
     val isImportingModel: Boolean = false,
+    val pendingModelOptimization: ModelInfo? = null,
+    val selectedModelPowerMode: ModelPowerMode = ModelPowerMode.BALANCED,
+    val pendingOptimizationAssessment: ModelFitAssessment? = null,
     val assistantProfiles: List<AssistantProfile> = emptyList(),
     val activeAssistantProfileId: String = "",
     val localMemoryEnabled: Boolean = false,
@@ -1061,6 +1068,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val wasActive = settingsRepository.activeModelId == modelId
             modelManager.deleteModel(modelId)
+            _uiState.value.models.firstOrNull { it.id == modelId }?.let { model ->
+                settingsRepository.clearModelPowerMode(ModelOptimizationPolicy.modelKey(model))
+            }
             // If the active file was actually deleted, keep the chat usable by
             // selecting another stored model. The model library itself is retained.
             if (wasActive && settingsRepository.activeModelId != modelId) {
@@ -1145,9 +1155,20 @@ class SettingsViewModel @Inject constructor(
                         if (settingsRepository.activeModelId != previouslyActiveModelId) {
                             settingsRepository.pendingChatModelRestore = true
                         }
+                        val fit = withContext(Dispatchers.IO) {
+                            val report = DeviceRuntimeInspector.inspect(application, modelManager.getGpuDeviceInfo())
+                            ModelOptimizationPolicy.assess(model, report)
+                        }
+                        _uiState.update {
+                            it.copy(
+                                pendingModelOptimization = model,
+                                selectedModelPowerMode = ModelPowerMode.BALANCED,
+                                pendingOptimizationAssessment = fit,
+                            )
+                        }
                         Toast.makeText(
                             application,
-                            "Model imported: ${model.name}. Existing models remain saved.",
+                            "Model imported: ${model.name}. Choose its inference power profile.",
                             Toast.LENGTH_LONG
                         ).show()
                     },
@@ -1160,6 +1181,44 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
+
+    fun selectPendingModelPowerMode(mode: ModelPowerMode) {
+        _uiState.update { state ->
+            if (state.pendingModelOptimization == null) state
+            else state.copy(selectedModelPowerMode = mode)
+        }
+    }
+
+    fun applyPendingModelOptimization() {
+        val state = _uiState.value
+        val model = state.pendingModelOptimization ?: return
+        val mode = state.selectedModelPowerMode
+        settingsRepository.setModelPowerMode(ModelOptimizationPolicy.modelKey(model), mode.name)
+        if (settingsRepository.activeModelId == model.id) {
+            // The next return to Chat recreates the native context with this model's profile.
+            settingsRepository.pendingChatModelRestore = true
+        }
+        _uiState.update {
+            it.copy(
+                pendingModelOptimization = null,
+                pendingOptimizationAssessment = null,
+            )
+        }
+        Toast.makeText(application, "${mode.label} profile saved for ${model.name}.", Toast.LENGTH_LONG).show()
+    }
+
+    fun dismissPendingModelOptimization() {
+        _uiState.update {
+            it.copy(
+                pendingModelOptimization = null,
+                pendingOptimizationAssessment = null,
+            )
+        }
+    }
+
+    fun savedModelPowerMode(model: ModelInfo): ModelPowerMode? =
+        settingsRepository.getModelPowerMode(ModelOptimizationPolicy.modelKey(model))
+            ?.let(ModelPowerMode::fromStorage)
 
     fun exportChats(uri: Uri) {
         viewModelScope.launch {

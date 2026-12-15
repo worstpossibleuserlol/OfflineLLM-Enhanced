@@ -358,4 +358,22 @@ class SettingsRepository @Inject constructor(
     var kvCacheQ8: Boolean
         get() = prefs.getBoolean(KEY_KV_CACHE_Q8, false)
         set(value) = prefs.edit().putBoolean(KEY_KV_CACHE_Q8, value).apply()
+
+    /** Per-model inference profile. Key is a content fingerprint or stable model id. */
+    fun getModelPowerMode(modelKey: String): String? =
+        prefs.getString(modelPowerPreferenceKey(modelKey), null)
+
+    fun setModelPowerMode(modelKey: String, mode: String) {
+        prefs.edit().putString(modelPowerPreferenceKey(modelKey), mode).apply()
+    }
+
+    fun clearModelPowerMode(modelKey: String) {
+        prefs.edit().remove(modelPowerPreferenceKey(modelKey)).apply()
+    }
+
+    private fun modelPowerPreferenceKey(modelKey: String): String {
+        val safeKey = modelKey.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(80)
+        require(safeKey.isNotBlank()) { "Model profile key cannot be blank." }
+        return "model_power_$safeKey"
+    }
 }
