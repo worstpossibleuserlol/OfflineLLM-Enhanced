@@ -24,6 +24,8 @@ class SettingsRepository @Inject constructor(
     val secureStorageBackend: String
         get() = masterKeyAndBackend.second
 
+    @Volatile var pendingChatModelRestore: Boolean = false
+
     private val prefs: SharedPreferences by lazy {
         EncryptedSharedPreferences.create(
             "offlinellm_secure_prefs",
@@ -82,6 +84,8 @@ class SettingsRepository @Inject constructor(
         const val KEY_USE_MMAP = "use_mmap"
         const val KEY_USE_MLOCK = "use_mlock"
         const val KEY_KV_CACHE_Q8 = "kv_cache_q8"
+        const val KEY_SELF_EVALUATION_TRAINING_ENABLED = "self_evaluation_training_enabled"
+        const val KEY_SELF_EVALUATION_TRAINING_CONFIG = "self_evaluation_training_config"
         const val DEFAULT_TEMPERATURE = 0.7f
         const val DEFAULT_MAX_TOKENS = 2048
         const val DEFAULT_CONTEXT_SIZE = 4096
@@ -249,6 +253,14 @@ class SettingsRepository @Inject constructor(
     var autoLockOnBackgroundEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_LOCK_ON_BACKGROUND, DEFAULT_AUTO_LOCK_ON_BACKGROUND)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_LOCK_ON_BACKGROUND, value).apply()
+
+    var selfEvaluationTrainingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SELF_EVALUATION_TRAINING_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SELF_EVALUATION_TRAINING_ENABLED, value).apply()
+
+    var selfEvaluationTrainingConfigJson: String
+        get() = prefs.getString(KEY_SELF_EVALUATION_TRAINING_CONFIG, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_SELF_EVALUATION_TRAINING_CONFIG, value.take(16_384)).apply()
 
     var activeModelId: Long
         get() = prefs.getLong(KEY_ACTIVE_MODEL_ID, -1L)
