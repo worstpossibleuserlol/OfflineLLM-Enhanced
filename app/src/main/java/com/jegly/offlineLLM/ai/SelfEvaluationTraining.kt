@@ -69,6 +69,14 @@ data class SelfEvaluationRecord(
     val completedAt: Long = System.currentTimeMillis(),
 )
 
+@Serializable
+data class SelfEvaluationSessionCheckpoint(
+    val completedQuestions: Int = 0,
+    val currentQuestion: GeneratedSelfEvaluationQuestion? = null,
+    val currentAttempts: List<SelfEvaluationAttempt> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
 object SelfEvaluationTrainingPolicy {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
