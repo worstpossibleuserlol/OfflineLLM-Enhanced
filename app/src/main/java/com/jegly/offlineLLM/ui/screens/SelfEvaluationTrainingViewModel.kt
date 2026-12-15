@@ -124,6 +124,9 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
                     maxAttemptsPerQuestion = saved.maxAttemptsPerQuestion.coerceIn(0, 100),
                     temperature = saved.temperature.takeIf { it.isFinite() }?.coerceIn(0.1f, 1.5f) ?: 0.7f,
                     topic = saved.topic.take(120).ifBlank { "General knowledge" },
+                    difficulty = saved.difficulty.takeIf { it in setOf("Beginner", "Intermediate", "Advanced", "Expert") } ?: "Intermediate",
+                    questionFormat = saved.questionFormat.takeIf { it in setOf("Open-ended", "Short answer", "Reasoning") } ?: "Open-ended",
+                    gradingStrictness = saved.gradingStrictness.takeIf { it in setOf("Lenient", "Balanced", "Strict") } ?: "Balanced",
                     customInstructions = saved.customInstructions.take(2_000),
                 )
                 settingsRepository.selfEvaluationTrainingConfigJson =
