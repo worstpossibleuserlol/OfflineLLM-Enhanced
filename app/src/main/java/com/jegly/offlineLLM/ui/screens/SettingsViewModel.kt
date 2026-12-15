@@ -101,6 +101,7 @@ data class SettingsUiState(
     val benchmarkResult: String? = null,
     val benchmarkHistory: List<DeviceBenchmarkRecord> = emptyList(),
     val toolAuditEntries: List<ToolExecutionAuditEntry> = emptyList(),
+    val selfEvaluationTrainingEnabled: Boolean = false,
 )
 
 @HiltViewModel
@@ -198,6 +199,7 @@ class SettingsViewModel @Inject constructor(
             semanticEmbeddingModelReady = File(application.filesDir, "knowledge/semantic-embedding/model.onnx").isFile && File(application.filesDir, "knowledge/semantic-embedding/vocab.txt").isFile,
             whisperModelReady = File(settingsRepository.whisperModelPath).let { it.isFile && it.length() in 10L * 1024L * 1024L..2L * 1024L * 1024L * 1024L },
             multimodalProjectorPath = settingsRepository.multimodalProjectorPath,
+            selfEvaluationTrainingEnabled = settingsRepository.selfEvaluationTrainingEnabled,
         )
     }
 
@@ -901,6 +903,11 @@ class SettingsViewModel @Inject constructor(
     fun setNumThreads(value: Int) {
         settingsRepository.numThreads = value
         _uiState.update { it.copy(numThreads = value) }
+    }
+
+    fun setSelfEvaluationTrainingEnabled(enabled: Boolean) {
+        settingsRepository.selfEvaluationTrainingEnabled = enabled
+        _uiState.update { it.copy(selfEvaluationTrainingEnabled = enabled) }
     }
 
     fun selectModel(modelId: Long) {
