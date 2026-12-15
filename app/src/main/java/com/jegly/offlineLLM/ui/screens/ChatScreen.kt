@@ -498,7 +498,13 @@ fun ChatScreen(
                         MessageBubble(
                             content = message.content,
                             isUser = message.role == "user",
-                            onLongPress = { deleteTarget = message },
+                            onLongPress = if (
+                                !uiState.isGenerating &&
+                                !uiState.isPreparingMessage &&
+                                uiState.pendingFunctionCall == null
+                            ) {
+                                { deleteTarget = message }
+                            } else null,
                             onSpeak = if (message.role == "assistant") {
                                 { viewModel.speakMessage(message.id, message.content) }
                             } else null,

@@ -842,6 +842,7 @@ class ChatViewModel @Inject constructor(
             _uiState.update { it.copy(pendingAttachments = emptyList()) }
 
             modelManager.unloadModel()
+            sendRequestReserved.set(false)
             _uiState.update { it.copy(contextUsed = 0) }
 
             val conversation = chatRepository.createConversation(
@@ -877,6 +878,7 @@ class ChatViewModel @Inject constructor(
             _uiState.update { it.copy(pendingAttachments = emptyList()) }
 
             modelManager.unloadModel()
+            sendRequestReserved.set(false)
             _uiState.update { it.copy(contextUsed = 0) }
             _uiState.update {
                 it.copy(
@@ -889,9 +891,14 @@ class ChatViewModel @Inject constructor(
     }
 
     fun deleteConversation(conversationId: String) {
-        if (_uiState.value.currentConversation?.id == conversationId &&
-            rejectNavigationDuringPreparation()
-        ) return
+        val deletingCurrent = _uiState.value.currentConversation?.id == conversationId
+        if (deletingCurrent && rejectNavigationDuringPreparation()) return
+        if (deletingCurrent && sendRequestReserved.get()) {
+            _uiState.update {
+                it.copy(errorMessage = "Wait for the current response to finish before deleting this chat.")
+            }
+            return
+        }
         viewModelScope.launch {
             val messages = chatRepository.getMessagesSync(conversationId)
             messages.forEach { deleteMessageAttachments(it) }
@@ -914,6 +921,10 @@ class ChatViewModel @Inject constructor(
 
     fun deleteMessage(messageId: String) {
         if (rejectNavigationDuringPreparation()) return
+        if (_uiState.value.isGenerating || sendRequestReserved.get()) {
+            _uiState.update { it.copy(errorMessage = "Stop or finish the current response before deleting a message.") }
+            return
+        }
         viewModelScope.launch {
             val message = chatRepository.getMessage(messageId)
             if (message != null) deleteMessageAttachments(message)
@@ -923,6 +934,10 @@ class ChatViewModel @Inject constructor(
 
     fun editAndRegenerate(messageId: String, editedText: String) {
         if (rejectNavigationDuringPreparation()) return
+        if (_uiState.value.isGenerating || sendRequestReserved.get()) {
+            _uiState.update { it.copy(errorMessage = "Wait for the current response to finish before editing and regenerating.") }
+            return
+        }
         val conversation = _uiState.value.currentConversation ?: return
         val cleanText = SecurityUtils.sanitizePrompt(editedText)
         if (cleanText.isBlank()) {
@@ -987,6 +1002,10 @@ class ChatViewModel @Inject constructor(
 
     fun branchFromMessage(messageId: String) {
         if (rejectNavigationDuringPreparation()) return
+        if (_uiState.value.isGenerating || sendRequestReserved.get()) {
+            _uiState.update { it.copy(errorMessage = "Wait for the current response to finish before branching this chat.") }
+            return
+        }
         val conversation = _uiState.value.currentConversation ?: return
         viewModelScope.launch {
             try {
