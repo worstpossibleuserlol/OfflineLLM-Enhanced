@@ -32,6 +32,7 @@ import com.jegly.offlineLLM.utils.PreparedMedia
 import com.jegly.offlineLLM.utils.ToolExecutionAuditOutcome
 import com.jegly.offlineLLM.utils.ToolExecutionAuditStore
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +57,7 @@ data class ChatUiState(
     val messages: List<Message> = emptyList(),
     val partialResponse: String = "",
     val isGenerating: Boolean = false,
+    val isPreparingMessage: Boolean = false,
     val isStoppingGeneration: Boolean = false,
     val modelState: ModelManager.ModelState = ModelManager.ModelState.NotLoaded,
     val tokensPerSecond: Float? = null,
@@ -111,6 +113,7 @@ class ChatViewModel @Inject constructor(
     )
     private var navigationJob: kotlinx.coroutines.Job? = null
     private var messageSearchJob: kotlinx.coroutines.Job? = null
+    private val sendRequestReserved = AtomicBoolean(false)
     private var speakingRequestToken = 0L
     @Volatile private var initialized = false
 
@@ -359,7 +362,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun sendMessage(text: String) {
-        if (_uiState.value.isGenerating) return
+        if (_uiState.value.isGenerating || _uiState.value.pendingFunctionCall != null) return
         val sanitizedInput = SecurityUtils.sanitizePrompt(text)
         val functionMode = sanitizedInput.startsWith("/functions ", ignoreCase = true)
         val sanitized = if (functionMode) sanitizedInput.substringAfter(' ').trim() else sanitizedInput
@@ -367,27 +370,48 @@ class ChatViewModel @Inject constructor(
         if (sanitized.isBlank() && attachments.isEmpty()) return
 
         val conversation = _uiState.value.currentConversation ?: return
+        if (!sendRequestReserved.compareAndSet(false, true)) return
+        _uiState.update { it.copy(isPreparingMessage = true, errorMessage = null) }
 
         // Slash commands are explicit user-invoked local tools. They do not execute
         // model-generated code and never access the network or external files.
-        val localToolResult = if (attachments.isEmpty()) {
-            LocalToolRegistry.executeSlashCommand(sanitized)
-        } else null
+        val localToolResult = try {
+            if (attachments.isEmpty()) LocalToolRegistry.executeSlashCommand(sanitized) else null
+        } catch (error: Exception) {
+            sendRequestReserved.set(false)
+            _uiState.update {
+                it.copy(
+                    isPreparingMessage = false,
+                    errorMessage = "Could not run local command: " + (error.message ?: "unknown error")
+                )
+            }
+            return
+        }
         if (localToolResult != null) {
             viewModelScope.launch {
-                chatRepository.addMessage(conversation.id, "user", sanitized)
-                chatRepository.addMessage(conversation.id, "assistant", localToolResult)
-                if (conversation.title.startsWith("Chat ") || conversation.title == "New Chat") {
-                    val title = sanitized.take(40).let { if (sanitized.length > 40) "$it..." else it }
-                    val updated = conversation.copy(title = title)
-                    chatRepository.updateConversation(updated)
-                    _uiState.update { it.copy(currentConversation = updated) }
+                try {
+                    chatRepository.addMessage(conversation.id, "user", sanitized)
+                    chatRepository.addMessage(conversation.id, "assistant", localToolResult)
+                    if (conversation.title.startsWith("Chat ") || conversation.title == "New Chat") {
+                        val title = sanitized.take(40).let { if (sanitized.length > 40) "$it..." else it }
+                        val updated = conversation.copy(title = title)
+                        chatRepository.updateConversation(updated)
+                        _uiState.update { it.copy(currentConversation = updated) }
+                    }
+                } catch (error: Exception) {
+                    _uiState.update {
+                        it.copy(errorMessage = "Could not save local command result: " + (error.message ?: "unknown error"))
+                    }
+                } finally {
+                    sendRequestReserved.set(false)
+                    _uiState.update { it.copy(isPreparingMessage = false) }
                 }
             }
             return
         }
 
         viewModelScope.launch {
+            try {
             val userText = buildString {
                 if (sanitized.isNotBlank()) append(sanitized)
                 if (attachments.isNotEmpty()) {
@@ -484,6 +508,7 @@ class ChatViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isGenerating = true,
+                    isPreparingMessage = false,
                     isStoppingGeneration = false,
                     partialResponse = "",
                     tokensPerSecond = null,
@@ -508,49 +533,79 @@ class ChatViewModel @Inject constructor(
                 },
                 onComplete = { result ->
                     viewModelScope.launch {
-                        val pendingCall = if (functionMode) {
-                            FunctionCallProtocol.parseAndValidate(result.response, LocalFunctionToolRegistry.tools)
-                        } else null
-                        chatRepository.addMessage(conversation.id, "assistant", result.response)
-                        generationHistory.record(
-                            modelId = settingsRepository.activeModelId.toString(),
-                            backend = inferenceEngine.getBackendInfo(),
-                            tokensPerSecond = result.tokensPerSecond,
-                            durationSeconds = result.durationSeconds,
-                            contextUsed = result.contextLengthUsed
-                        )
-                        _uiState.update {
-                            it.copy(
-                                isGenerating = false,
-                                isStoppingGeneration = false,
-                                partialResponse = "",
+                        try {
+                            val pendingCall = if (functionMode) {
+                                FunctionCallProtocol.parseAndValidate(result.response, LocalFunctionToolRegistry.tools)
+                            } else null
+                            chatRepository.addMessage(conversation.id, "assistant", result.response)
+                            generationHistory.record(
+                                modelId = settingsRepository.activeModelId.toString(),
+                                backend = inferenceEngine.getBackendInfo(),
                                 tokensPerSecond = result.tokensPerSecond,
-                                contextUsed = result.contextLengthUsed,
-                                contextMax = settingsRepository.contextSize,
-                                pendingFunctionCall = pendingCall,
-                                errorMessage = if (functionMode && pendingCall == null) {
-                                    "No valid registered function call was returned. No tool was executed."
-                                } else null
+                                durationSeconds = result.durationSeconds,
+                                contextUsed = result.contextLengthUsed
                             )
+                            _uiState.update {
+                                it.copy(
+                                    isGenerating = false,
+                                    isPreparingMessage = false,
+                                    isStoppingGeneration = false,
+                                    partialResponse = "",
+                                    tokensPerSecond = result.tokensPerSecond,
+                                    contextUsed = result.contextLengthUsed,
+                                    contextMax = settingsRepository.contextSize,
+                                    pendingFunctionCall = pendingCall,
+                                    errorMessage = if (functionMode && pendingCall == null) {
+                                        "No valid registered function call was returned. No tool was executed."
+                                    } else null
+                                )
+                            }
+                        } catch (error: Exception) {
+                            _uiState.update {
+                                it.copy(
+                                    isGenerating = false,
+                                    isPreparingMessage = false,
+                                    isStoppingGeneration = false,
+                                    partialResponse = "",
+                                    errorMessage = "Could not save generated response: " + (error.message ?: "unknown error")
+                                )
+                            }
+                        } finally {
+                            sendRequestReserved.set(false)
                         }
                     }
                 },
                 onCancelled = {
                     val partial = _uiState.value.partialResponse
                     viewModelScope.launch {
-                        if (partial.isNotBlank()) {
-                            chatRepository.addMessage(conversation.id, "assistant", partial)
-                        }
-                        // Unlock Send only after the partial answer is safely persisted.
-                        _uiState.update {
-                            it.copy(isGenerating = false, isStoppingGeneration = false, partialResponse = "")
+                        try {
+                            if (partial.isNotBlank()) {
+                                chatRepository.addMessage(conversation.id, "assistant", partial)
+                            }
+                        } catch (error: Exception) {
+                            _uiState.update {
+                                it.copy(errorMessage = "Could not save the stopped response: " + (error.message ?: "unknown error"))
+                            }
+                        } finally {
+                            // Unlock Send only after the partial answer is safely persisted.
+                            _uiState.update {
+                                it.copy(
+                                    isGenerating = false,
+                                    isPreparingMessage = false,
+                                    isStoppingGeneration = false,
+                                    partialResponse = ""
+                                )
+                            }
+                            sendRequestReserved.set(false)
                         }
                     }
                 },
                 onError = { e ->
+                    sendRequestReserved.set(false)
                     _uiState.update {
                         it.copy(
                             isGenerating = false,
+                            isPreparingMessage = false,
                             isStoppingGeneration = false,
                             partialResponse = "",
                             errorMessage = e.message,
@@ -558,6 +613,24 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             )
+            } catch (cancelled: CancellationException) {
+                sendRequestReserved.set(false)
+                _uiState.update {
+                    it.copy(isGenerating = false, isPreparingMessage = false, isStoppingGeneration = false)
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                sendRequestReserved.set(false)
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        isPreparingMessage = false,
+                        isStoppingGeneration = false,
+                        partialResponse = "",
+                        errorMessage = "Could not prepare your message: " + (error.message ?: "unknown error")
+                    )
+                }
+            }
         }
     }
 
@@ -566,20 +639,30 @@ class ChatViewModel @Inject constructor(
     fun respondToFunctionCall(approved: Boolean) {
         val call = _uiState.value.pendingFunctionCall ?: return
         val conversation = _uiState.value.currentConversation ?: return
-        _uiState.update { it.copy(pendingFunctionCall = null) }
+        if (!sendRequestReserved.compareAndSet(false, true)) return
+        _uiState.update { it.copy(pendingFunctionCall = null, isPreparingMessage = true) }
 
         viewModelScope.launch {
             if (!approved) {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        toolExecutionAuditStore.append(call.name, ToolExecutionAuditOutcome.DENIED)
+                try {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            toolExecutionAuditStore.append(call.name, ToolExecutionAuditOutcome.DENIED)
+                        }
                     }
+                    chatRepository.addMessage(
+                        conversation.id,
+                        "assistant",
+                        "The requested local function was denied. No tool was run."
+                    )
+                } catch (error: Exception) {
+                    _uiState.update {
+                        it.copy(errorMessage = "Could not record the denied function: " + (error.message ?: "unknown error"))
+                    }
+                } finally {
+                    sendRequestReserved.set(false)
+                    _uiState.update { it.copy(isPreparingMessage = false) }
                 }
-                chatRepository.addMessage(
-                    conversation.id,
-                    "assistant",
-                    "The requested local function was denied. No tool was run."
-                )
                 return@launch
             }
 
@@ -608,6 +691,7 @@ class ChatViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isGenerating = true,
+                        isPreparingMessage = false,
                         isStoppingGeneration = false,
                         partialResponse = "",
                         tokensPerSecond = null,
@@ -626,33 +710,71 @@ class ChatViewModel @Inject constructor(
                     },
                     onComplete = { result ->
                         viewModelScope.launch {
-                            chatRepository.addMessage(conversation.id, "assistant", result.response)
-                            generationHistory.record(
-                                modelId = settingsRepository.activeModelId.toString(),
-                                backend = inferenceEngine.getBackendInfo(),
-                                tokensPerSecond = result.tokensPerSecond,
-                                durationSeconds = result.durationSeconds,
-                                contextUsed = result.contextLengthUsed
-                            )
-                            _uiState.update {
-                                it.copy(
-                                    isGenerating = false,
-                                    isStoppingGeneration = false,
-                                    partialResponse = "",
+                            try {
+                                chatRepository.addMessage(conversation.id, "assistant", result.response)
+                                generationHistory.record(
+                                    modelId = settingsRepository.activeModelId.toString(),
+                                    backend = inferenceEngine.getBackendInfo(),
                                     tokensPerSecond = result.tokensPerSecond,
-                                    contextUsed = result.contextLengthUsed,
-                                    contextMax = settingsRepository.contextSize
+                                    durationSeconds = result.durationSeconds,
+                                    contextUsed = result.contextLengthUsed
                                 )
+                                _uiState.update {
+                                    it.copy(
+                                        isGenerating = false,
+                                        isPreparingMessage = false,
+                                        isStoppingGeneration = false,
+                                        partialResponse = "",
+                                        tokensPerSecond = result.tokensPerSecond,
+                                        contextUsed = result.contextLengthUsed,
+                                        contextMax = settingsRepository.contextSize
+                                    )
+                                }
+                            } catch (error: Exception) {
+                                _uiState.update {
+                                    it.copy(
+                                        isGenerating = false,
+                                        isPreparingMessage = false,
+                                        isStoppingGeneration = false,
+                                        partialResponse = "",
+                                        errorMessage = "Could not save function response: " + (error.message ?: "unknown error")
+                                    )
+                                }
+                            } finally {
+                                sendRequestReserved.set(false)
                             }
                         }
                     },
                     onCancelled = {
-                        _uiState.update { it.copy(isGenerating = false, isStoppingGeneration = false, partialResponse = "") }
+                        val partial = _uiState.value.partialResponse
+                        viewModelScope.launch {
+                            try {
+                                if (partial.isNotBlank()) {
+                                    chatRepository.addMessage(conversation.id, "assistant", partial)
+                                }
+                            } catch (error: Exception) {
+                                _uiState.update {
+                                    it.copy(errorMessage = "Could not save stopped function response: " + (error.message ?: "unknown error"))
+                                }
+                            } finally {
+                                _uiState.update {
+                                    it.copy(
+                                        isGenerating = false,
+                                        isPreparingMessage = false,
+                                        isStoppingGeneration = false,
+                                        partialResponse = ""
+                                    )
+                                }
+                                sendRequestReserved.set(false)
+                            }
+                        }
                     },
                     onError = { error ->
+                        sendRequestReserved.set(false)
                         _uiState.update {
                             it.copy(
                                 isGenerating = false,
+                                isPreparingMessage = false,
                                 isStoppingGeneration = false,
                                 partialResponse = "",
                                 errorMessage = error.message
@@ -660,10 +782,22 @@ class ChatViewModel @Inject constructor(
                         }
                     }
                 )
-            } catch (error: Exception) {
+            } catch (cancelled: CancellationException) {
+                sendRequestReserved.set(false)
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
+                        isPreparingMessage = false,
+                        isStoppingGeneration = false
+                    )
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                sendRequestReserved.set(false)
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        isPreparingMessage = false,
                         isStoppingGeneration = false,
                         partialResponse = "",
                         errorMessage = "Could not run approved function: " + (error.message ?: "unknown error")
@@ -681,7 +815,20 @@ class ChatViewModel @Inject constructor(
         inferenceEngine.stopGeneration()
     }
 
+    private fun rejectNavigationDuringPreparation(): Boolean {
+        val state = _uiState.value
+        if (!state.isPreparingMessage && state.pendingFunctionCall == null) return false
+        val message = if (state.pendingFunctionCall != null) {
+            "Respond to the pending function approval before changing chats."
+        } else {
+            "Wait for message preparation to finish before changing chats."
+        }
+        _uiState.update { it.copy(errorMessage = message) }
+        return true
+    }
+
     fun newConversation() {
+        if (rejectNavigationDuringPreparation()) return
         navigationJob?.cancel()
         navigationJob = viewModelScope.launch {
             // Save any in-progress partial response before unloading
@@ -712,6 +859,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun switchConversation(conversation: Conversation) {
+        if (rejectNavigationDuringPreparation()) return
         if (conversation.id == _uiState.value.currentConversation?.id) {
             _uiState.update { it.copy(showConversationDrawer = false) }
             return
@@ -741,6 +889,9 @@ class ChatViewModel @Inject constructor(
     }
 
     fun deleteConversation(conversationId: String) {
+        if (_uiState.value.currentConversation?.id == conversationId &&
+            rejectNavigationDuringPreparation()
+        ) return
         viewModelScope.launch {
             val messages = chatRepository.getMessagesSync(conversationId)
             messages.forEach { deleteMessageAttachments(it) }
@@ -762,6 +913,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun deleteMessage(messageId: String) {
+        if (rejectNavigationDuringPreparation()) return
         viewModelScope.launch {
             val message = chatRepository.getMessage(messageId)
             if (message != null) deleteMessageAttachments(message)
@@ -770,6 +922,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun editAndRegenerate(messageId: String, editedText: String) {
+        if (rejectNavigationDuringPreparation()) return
         val conversation = _uiState.value.currentConversation ?: return
         val cleanText = SecurityUtils.sanitizePrompt(editedText)
         if (cleanText.isBlank()) {
@@ -833,6 +986,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun branchFromMessage(messageId: String) {
+        if (rejectNavigationDuringPreparation()) return
         val conversation = _uiState.value.currentConversation ?: return
         viewModelScope.launch {
             try {
@@ -887,6 +1041,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun openSearchResult(conversationId: String, messageId: String) {
+        if (rejectNavigationDuringPreparation()) return
         val conversation = _uiState.value.conversations.firstOrNull { it.id == conversationId } ?: return
         _uiState.update { it.copy(targetMessageId = messageId) }
         switchConversation(conversation)

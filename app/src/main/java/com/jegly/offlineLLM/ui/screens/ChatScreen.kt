@@ -310,10 +310,10 @@ fun ChatScreen(
                                 contentDescription = "Search"
                             )
                         }
-                        IconButton(onClick = { viewModel.newConversation() }) {
+                        IconButton(onClick = { viewModel.newConversation() }, enabled = !uiState.isPreparingMessage && uiState.pendingFunctionCall == null) {
                             Icon(Icons.Filled.Add, contentDescription = "New Chat")
                         }
-                        IconButton(onClick = onNavigateToSettings) {
+                        IconButton(onClick = onNavigateToSettings, enabled = !uiState.isPreparingMessage && uiState.pendingFunctionCall == null) {
                             Icon(Icons.Filled.Settings, contentDescription = "Settings")
                         }
                     },
@@ -532,7 +532,7 @@ fun ChatScreen(
                     )
                     TextButton(
                         onClick = { viewModel.sendMessage("/tools") },
-                        enabled = !uiState.isGenerating && uiState.pendingAttachments.isEmpty(),
+                        enabled = !uiState.isGenerating && !uiState.isPreparingMessage && uiState.pendingFunctionCall == null && uiState.pendingAttachments.isEmpty(),
                     ) {
                         Text("Show tools")
                     }
@@ -566,6 +566,8 @@ fun ChatScreen(
                     },
                     onStop = { viewModel.stopGeneration() },
                     isGenerating = uiState.isGenerating,
+                    isPreparing = uiState.isPreparingMessage,
+                    isInteractionLocked = uiState.pendingFunctionCall != null,
                     isStoppingGeneration = uiState.isStoppingGeneration,
                     enabled = uiState.modelState is ModelManager.ModelState.Ready,
                     onAttach = { attachmentPicker.launch(arrayOf("*/*")) },

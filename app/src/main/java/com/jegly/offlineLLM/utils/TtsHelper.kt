@@ -83,9 +83,7 @@ class TtsHelper(private val context: Context) {
 
         // Register the timeout before starting speech so even a very short
         // utterance cannot race timeout registration against its completion event.
-        val timeout = Runnable { finishUtterance(utteranceId) }
-        timeoutCallbacks[utteranceId] = timeout
-        handler.postDelayed(timeout, 60_000L)
+        scheduleTimeout(utteranceId)
 
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
             ?: TextToSpeech.ERROR
@@ -96,6 +94,21 @@ class TtsHelper(private val context: Context) {
             }
             finishUtterance(utteranceId)
         }
+    }
+
+    private fun scheduleTimeout(utteranceId: String) {
+        if (!completionCallbacks.containsKey(utteranceId)) return
+        val timeout = Runnable {
+            if (tts?.isSpeaking == true) {
+                // Long answers can take more than a minute. Keep watching instead
+                // of prematurely clearing the speaking state.
+                scheduleTimeout(utteranceId)
+            } else {
+                finishUtterance(utteranceId)
+            }
+        }
+        timeoutCallbacks[utteranceId] = timeout
+        handler.postDelayed(timeout, 60_000L)
     }
 
     /** Complete only the callback associated with this exact utterance ID. */

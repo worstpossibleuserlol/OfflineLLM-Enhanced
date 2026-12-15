@@ -37,6 +37,8 @@ fun InputBar(
     onSend: () -> Unit,
     onStop: () -> Unit,
     isGenerating: Boolean,
+    isPreparing: Boolean = false,
+    isInteractionLocked: Boolean = false,
     isStoppingGeneration: Boolean = false,
     enabled: Boolean,
     onAttach: () -> Unit,
@@ -51,10 +53,10 @@ fun InputBar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        IconButton(onClick = onAttach, enabled = !isGenerating, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = onAttach, enabled = !isGenerating && !isPreparing && !isInteractionLocked, modifier = Modifier.size(44.dp)) {
             Icon(Icons.Filled.AttachFile, contentDescription = "Attach files")
         }
-        IconButton(onClick = onVoice, enabled = !isGenerating, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = onVoice, enabled = !isGenerating && !isPreparing && !isInteractionLocked, modifier = Modifier.size(44.dp)) {
             Icon(
                 imageVector = if (isListening) Icons.Filled.MicOff else Icons.Filled.Mic,
                 contentDescription = if (isListening) "Stop voice input" else "Start offline voice input",
@@ -68,7 +70,7 @@ fun InputBar(
                 .weight(1f)
                 .padding(end = 8.dp),
             placeholder = { Text("Type a message\u2026") },
-            enabled = enabled,
+            enabled = enabled && !isInteractionLocked,
             shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -85,19 +87,25 @@ fun InputBar(
         )
 
         AnimatedContent(
-            targetState = isGenerating,
+            targetState = isGenerating || isPreparing,
             label = "send_stop_button"
-        ) { generating ->
-            if (generating) {
+        ) { busy ->
+            if (busy) {
                 FilledIconButton(
                     onClick = onStop,
-                    enabled = !isStoppingGeneration,
+                    enabled = isGenerating && !isStoppingGeneration,
                     modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.error
+                        containerColor = if (isGenerating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )
                 ) {
-                    if (isStoppingGeneration) {
+                    if (isPreparing && !isGenerating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else if (isStoppingGeneration) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
@@ -115,7 +123,7 @@ fun InputBar(
                 FilledIconButton(
                     onClick = onSend,
                     modifier = Modifier.size(48.dp),
-                    enabled = (value.isNotBlank() || hasAttachments) && enabled,
+                    enabled = (value.isNotBlank() || hasAttachments) && enabled && !isInteractionLocked,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
