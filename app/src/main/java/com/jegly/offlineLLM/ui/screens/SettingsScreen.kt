@@ -112,6 +112,7 @@ fun SettingsScreen(
     onNavigateToHelp: () -> Unit = {},
     onNavigateToModelCatalog: () -> Unit = {},
     onNavigateToSpeechStudio: () -> Unit = {},
+    onNavigateToSelfEvaluationTraining: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -408,6 +409,50 @@ fun SettingsScreen(
                 Icon(Icons.Filled.FileOpen, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
                 Text("Open offline Speech Studio")
+            }
+
+            HorizontalDivider()
+            SectionHeader("Self-Evaluation-Training")
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable SET Studio", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Generate questions, test a selected model, grade its answers, and retry missed questions.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiState.selfEvaluationTrainingEnabled,
+                            onCheckedChange = viewModel::setSelfEvaluationTrainingEnabled,
+                        )
+                    }
+                    Button(
+                        onClick = onNavigateToSelfEvaluationTraining,
+                        enabled = uiState.selfEvaluationTrainingEnabled && uiState.models.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Open Self-Evaluation-Training Studio")
+                    }
+                    if (uiState.models.isEmpty()) {
+                        Text(
+                            "Import a GGUF model before opening SET Studio.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             HorizontalDivider()
             SectionHeader("Semantic document search")
