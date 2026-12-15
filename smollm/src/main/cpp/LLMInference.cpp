@@ -685,6 +685,10 @@ void LLMInference::requestBenchmarkStop() noexcept {
     _benchmarkStopRequested.store(true, std::memory_order_release);
 }
 
+void LLMInference::prepareBenchmark() noexcept {
+    _benchmarkStopRequested.store(false, std::memory_order_release);
+}
+
 void LLMInference::resetBenchmark() noexcept {
     _benchmarkStopRequested.store(false, std::memory_order_release);
     _benchmarkSession = {};
@@ -708,7 +712,6 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
     // A resumed benchmark continues with the first unfinished repetition.
     // If stop lands during a repetition, that repetition is discarded and
     // retried from its beginning; completed repetitions remain accumulated.
-    _benchmarkStopRequested.store(false, std::memory_order_release);
     g_batch = llama_batch_init(pp, 0, pl);
     auto cleanupBatch = [this]() {
         if (g_batch.token != nullptr) {
