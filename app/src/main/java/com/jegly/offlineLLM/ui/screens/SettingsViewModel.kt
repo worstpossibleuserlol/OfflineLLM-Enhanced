@@ -298,6 +298,7 @@ class SettingsViewModel @Inject constructor(
 
         benchmarkStopRequested = false
         benchmarkResetRequested = false
+        modelManager.prepareBenchmark()
         _uiState.update {
             it.copy(
                 isBenchmarkRunning = true,
