@@ -53,6 +53,14 @@ This document reports what exists in the Android source tree, what is experiment
 - Branches deliberately do not duplicate attachment bytes. A visible note is added where the copied history referenced attachments, and users must reattach those files in the branch.
 - Chat export/import, conversation search, assistant profiles and opt-in user-authored local memory are implemented.
 
+### Self-Evaluation-Training (SET)
+- Settings includes an enable switch and a configurable Studio with separate question-generator, target and judge GGUF model selectors.
+- The target model receives each generated question in a fresh native context before the reference answer is exposed. A separate judge context evaluates the answer against the generated rubric; missed questions show a correction and are retried before progression.
+- Topic, difficulty, question format, question count, retry limit (including unlimited), grading strictness, generation temperature and custom instructions are configurable and persisted.
+- Session checkpoints preserve the current question, previous attempts and passed-question count. Passed records are stored privately and export to messages-style JSONL for a separate SFT pipeline.
+- SET does not fine-tune model weights or run LoRA on Android. Generated answer keys and model-based grading require human review; the judge is not independent if it is configured to the same model as the target.
+- SET reuses the existing llama.cpp JNI inference path one model at a time; no second runtime is bundled.
+
 ### GPU benchmarks and device diagnostics
 - Settings includes an explicit on-device benchmark action. It runs the currently loaded model with a 128-token prompt, 32 generated tokens and two repetitions, then stores manufacturer/device, SoC, Android release/API level, detected Vulkan feature version, enumerated Vulkan physical-device name, vendor/device IDs and raw vendor-specific driverVersion value, GPU label, backend and model metadata.
 - The bounded history store keeps up to 40 records in app-private storage. CSV export quotes fields, preserves embedded newlines and neutralizes spreadsheet-formula-leading cells. Mali/Adreno-aware compatibility advice and benchmark-history policies have unit tests.
@@ -74,6 +82,7 @@ This document reports what exists in the Android source tree, what is experiment
 
 ## Not implemented or still requiring validation
 
+- **On-device model fine-tuning:** not implemented. SET produces reviewed JSONL training examples only; it does not modify GGUF weights or run LoRA/QLoRA.
 - **MLC-LLM runtime integration:** not implemented. MLC package layouts can be recognized/validated, but the app cannot load them; the Android runtime and model-specific compiled libraries are absent.
 - **MNN runtime integration:** not implemented. MNN package layouts can be recognized/validated, but the native runtime and JNI adapter are absent.
 - **Complete JSON Schema compliance:** not implemented; see the bounded supported subset above.

@@ -90,6 +90,11 @@ fun SelfEvaluationTrainingScreen(
                         "A question model creates a hidden answer key. The target model answers without seeing it. A judge model grades the answer; missed questions are corrected and retried before the session advances.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    Text(
+                        "Answer keys are model-generated and can be wrong. Review saved examples before using them for fine-tuning; a separate judge model improves independence.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 

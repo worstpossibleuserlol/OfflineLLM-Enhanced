@@ -89,9 +89,9 @@ object SelfEvaluationTrainingPolicy {
     fun parseQuestion(raw: String): GeneratedSelfEvaluationQuestion {
         val objectValue = parseObject(raw)
         val question = value(objectValue, "question")
-        val answer = value(objectValue, "reference_answer").ifBlank {
-            value(objectValue, "answer")
-        }
+        val answer = value(objectValue, "reference_answer")
+            .ifBlank { value(objectValue, "referenceAnswer") }
+            .ifBlank { value(objectValue, "answer") }
         val rubric = value(objectValue, "rubric").ifBlank {
             "Accept answers that communicate the reference answer accurately."
         }
@@ -140,6 +140,15 @@ object SelfEvaluationTrainingPolicy {
         }
         require(config.customInstructions.length <= 2_000) {
             "Additional instructions must be 2,000 characters or fewer."
+        }
+        require(config.difficulty in setOf("Beginner", "Intermediate", "Advanced", "Expert")) {
+            "Choose a supported difficulty."
+        }
+        require(config.questionFormat in setOf("Open-ended", "Short answer", "Reasoning")) {
+            "Choose a supported question format."
+        }
+        require(config.gradingStrictness in setOf("Lenient", "Balanced", "Strict")) {
+            "Choose a supported grading strictness."
         }
         require(config.questionGeneratorModelId > 0L) { "Choose a question-generator model." }
         require(config.targetModelId > 0L) { "Choose the model to evaluate." }

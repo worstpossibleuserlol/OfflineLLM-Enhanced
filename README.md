@@ -98,6 +98,7 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Retrieval | Bounded private chunk index; optional imported ONNX sentence embeddings; hybrid semantic + lexical retrieval |
 | OCR | Bounded local ML Kit Latin OCR for scanned PDFs and raster image attachments; image OCR is text extraction only, not general scene understanding |
 | Voice | Whisper.cpp local transcription and Sherpa-ONNX VITS neural TTS in Speech Studio; model weights are user-imported |
+| Self-evaluation | Configurable SET Studio: separate question-generator, target and judge models; topic/difficulty/format controls, retry-until-correct loop, checkpointed progress, attempt history and passed-example JSONL export. It evaluates and prepares data; it does not fine-tune GGUF weights on-device |
 | Structured tools | Grammar-constrained JSON function calls, registered tools, runtime validation and explicit user approval |
 | Chat editing | Branch from a message and edit/regenerate a user turn; branch attachment bytes must be reattached |
 | Device benchmark | Settings runs a 128-token prompt / 32-token generation / 2-repetition benchmark and stores device, SoC, Vulkan physical-device vendor/device IDs and raw driverVersion, GPU, backend, model hash/size and context metadata; history exports to CSV |
@@ -108,6 +109,16 @@ These are inherited upstream screenshots. They show the interface this fork keep
 | Local tools | Explicit slash commands, user-approved function calls and a bounded audit history that excludes arguments/results; no shell or model-generated code execution |
 | Multimodal | Experimental mmproj/mtmd image and supported audio path; videos sampled into JPEG keyframes |
 | UI and identity | Retained upstream Jetpack Compose app UI with a refreshed OfflineLLM Enhanced launcher icon |
+
+### Self-Evaluation-Training (SET)
+
+SET is an offline model-evaluation and dataset-preparation workflow that reuses the app's existing llama.cpp inference path. In Settings, enable **Self-Evaluation-Training** and open the Studio. Choose a question-generator model, the target model being evaluated, and a judge model; then configure topic, difficulty, question format, session size, retry limit, grading strictness, temperature and additional instructions.
+
+For each item, the question generator creates a question plus a hidden reference answer and rubric. The target is loaded into a fresh native context and answers before the answer key is shown. The judge model is then loaded separately to grade that answer. A failed attempt displays feedback and the correction, then asks the target the same question again. The next question is not generated until the current one passes. Sessions can be stopped and resumed; attempt history and checkpoints are stored in app-private storage. Passed question/answer pairs can be exported as messages-style JSONL.
+
+**Training boundary:** SET does not update model weights, perform LoRA/QLoRA, or fine-tune GGUF files on the phone. It evaluates models and prepares data for a separate supervised fine-tuning workflow. Generated answer keys and judge decisions can be wrong; use a different judge model where possible and review exported examples before training. The three roles are loaded one at a time because the app currently owns a single native llama.cpp inference context.
+
+The native inference layer is the existing [llama.cpp GitHub project](https://github.com/ggml-org/llama.cpp); SET does not add a second runtime or copy a Python-only evaluation harness into the Android APK.
 
 ### Offline local tools
 

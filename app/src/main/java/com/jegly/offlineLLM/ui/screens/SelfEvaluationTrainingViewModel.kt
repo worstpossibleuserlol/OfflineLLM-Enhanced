@@ -77,6 +77,15 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
         SelfEvaluationTrainingUiState(
             completedQuestions = restoredCheckpoint.completedQuestions,
             currentQuestion = restoredCheckpoint.currentQuestion,
+            currentAnswer = restoredCheckpoint.currentAttempts.lastOrNull()?.answer.orEmpty(),
+            currentGrade = restoredCheckpoint.currentAttempts.lastOrNull()?.let { last ->
+                SelfEvaluationGrade(
+                    correct = last.correct,
+                    score = last.score,
+                    feedback = last.feedback,
+                    correction = last.correction,
+                )
+            },
             currentAttempts = restoredCheckpoint.currentAttempts,
             records = readRecords(),
         )
@@ -113,7 +122,7 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
                     judgeModelId = judgeId,
                     questionCount = saved.questionCount.coerceIn(1, 50),
                     maxAttemptsPerQuestion = saved.maxAttemptsPerQuestion.coerceIn(0, 100),
-                    temperature = saved.temperature.takeIf(Float::isFinite)?.coerceIn(0.1f, 1.5f) ?: 0.7f,
+                    temperature = saved.temperature.takeIf { it.isFinite() }?.coerceIn(0.1f, 1.5f) ?: 0.7f,
                     topic = saved.topic.take(120).ifBlank { "General knowledge" },
                     customInstructions = saved.customInstructions.take(2_000),
                 )
@@ -227,12 +236,14 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
                         } else {
                             val lastAttempt = attempts.last()
                             "You are retrying the same assessment question after receiving feedback.\n" +
+                                "Your previous answer: ${lastAttempt.answer}\n" +
                                 "Previous feedback: ${lastAttempt.feedback}\n" +
                                 "Correct answer and explanation: ${lastAttempt.correction}\n" +
                                 "Use the correction to answer the original question accurately. Do not simply repeat the correction unless it answers the question."
                         }
                         loadRoleModel(config.targetModelId, targetSystemPrompt)
                         val answer = generate(activeQuestion.question)
+                        require(answer.isNotBlank()) { "The target model returned an empty answer." }
                         _state.update { it.copy(currentAnswer = answer, phase = "Grading attempt $attemptNumber") }
 
                         val judgeSystemPrompt = buildJudgeSystemPrompt(config.gradingStrictness)
@@ -504,7 +515,7 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
         }
 
     private suspend fun persistRecord(record: SelfEvaluationRecord) {
-        val updated = listOf(record) + _state.value.records
+        val updated = (listOf(record) + _state.value.records).take(500)
         withContext(Dispatchers.IO) {
             val staged = File(root, "records.json.tmp")
             staged.writeText(json.encodeToString(updated), Charsets.UTF_8)
