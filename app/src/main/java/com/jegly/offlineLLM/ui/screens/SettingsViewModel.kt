@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -98,6 +100,8 @@ data class SettingsUiState(
     val whisperModelReady: Boolean = false,
     val multimodalProjectorPath: String = "",
     val isBenchmarkRunning: Boolean = false,
+    val isBenchmarkPaused: Boolean = false,
+    val isBenchmarkStopping: Boolean = false,
     val benchmarkResult: String? = null,
     val benchmarkHistory: List<DeviceBenchmarkRecord> = emptyList(),
     val toolAuditEntries: List<ToolExecutionAuditEntry> = emptyList(),
@@ -115,6 +119,9 @@ class SettingsViewModel @Inject constructor(
     private val attachmentStore = LocalAttachmentStore(application)
     private val knowledgeBase = LocalKnowledgeBase(application)
     private val benchmarkHistoryStore = DeviceBenchmarkHistoryStore(application)
+    private var benchmarkJob: Job? = null
+    @Volatile private var benchmarkStopRequested = false
+    @Volatile private var benchmarkResetRequested = false
     private val toolExecutionAuditStore = ToolExecutionAuditStore(File(application.filesDir, "tool-execution-audit.json"))
     private val _uiState = MutableStateFlow(loadState().copy(
         benchmarkHistory = benchmarkHistoryStore.load(),
@@ -282,12 +289,24 @@ class SettingsViewModel @Inject constructor(
 
 
     fun runOnDeviceBenchmark() {
-        if (_uiState.value.activeModel == null) {
+        val current = _uiState.value
+        if (current.isBenchmarkRunning || current.isBenchmarkStopping) return
+        if (current.activeModel == null) {
             _uiState.update { it.copy(benchmarkResult = "Select and load a model before benchmarking.") }
             return
         }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isBenchmarkRunning = true, benchmarkResult = null) }
+
+        benchmarkStopRequested = false
+        benchmarkResetRequested = false
+        _uiState.update {
+            it.copy(
+                isBenchmarkRunning = true,
+                isBenchmarkPaused = false,
+                isBenchmarkStopping = false,
+                benchmarkResult = if (it.isBenchmarkPaused) it.benchmarkResult else null
+            )
+        }
+        benchmarkJob = viewModelScope.launch {
             try {
                 val runtimeSnapshot = withContext(Dispatchers.IO) {
                     DeviceRuntimeInspector.inspect(
@@ -295,12 +314,20 @@ class SettingsViewModel @Inject constructor(
                         _uiState.value.backendInfo
                     )
                 }
-                // Fetch the physical-device and driver report at benchmark time;
-                // Settings initialization may still be collecting it asynchronously.
+                if (benchmarkStopRequested) {
+                    finishBenchmarkPause()
+                    return@launch
+                }
+
                 val gpuDriverInfo = withContext(Dispatchers.IO) {
                     modelManager.getGpuDriverInfo()
                 }
                 _uiState.update { it.copy(gpuDriverInfo = gpuDriverInfo) }
+                if (benchmarkStopRequested) {
+                    finishBenchmarkPause()
+                    return@launch
+                }
+
                 val nativeResult = withContext(Dispatchers.IO) {
                     modelManager.runBenchmark(
                         promptTokens = 128,
@@ -309,31 +336,38 @@ class SettingsViewModel @Inject constructor(
                         repetitions = 2
                     )
                 }
+                if (nativeResult == "__BENCHMARK_PAUSED__") {
+                    if (benchmarkResetRequested) finishBenchmarkReset()
+                    else finishBenchmarkPause()
+                    return@launch
+                }
+
                 val device = listOf(Build.MANUFACTURER, Build.MODEL)
                     .filter { it.isNotBlank() }
                     .joinToString(" ")
                 val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
                 val vulkanVersion = runtimeSnapshot.vulkanVersion ?: "not detected"
+                val activeModel = _uiState.value.activeModel
                 val report = buildString {
-                    append("Device: ").append(device).append('\n')
-                    append("SoC: ").append(soc).append('\n')
+                    append("Device: ").append(device).append('\\n')
+                    append("SoC: ").append(soc).append('\\n')
                     append("Android: ").append(Build.VERSION.RELEASE)
-                        .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
-                    append("Vulkan feature version: ").append(vulkanVersion).append('\n')
+                        .append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n")
+                    append("Vulkan feature version: ").append(vulkanVersion).append('\\n')
                     append("Vulkan physical device / raw driver: ")
-                        .append(gpuDriverInfo.ifBlank { "not available" }).append('\n')
-                    append("Thermal state: ").append(runtimeSnapshot.thermalStatus).append('\n')
+                        .append(gpuDriverInfo.ifBlank { "not available" }).append('\\n')
+                    append("Thermal state: ").append(runtimeSnapshot.thermalStatus).append('\\n')
                     append("RAM at benchmark start: ")
                         .append(runtimeSnapshot.availableRamBytes / (1024L * 1024L))
                         .append(" MiB available / ")
                         .append(runtimeSnapshot.totalRamBytes / (1024L * 1024L))
-                        .append(" MiB total\n")
-                    append("Model: ").append(_uiState.value.activeModel?.name ?: "Unknown").append('\n')
-                    append("GPU: ").append(_uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" }).append('\n')
-                    append("Backend: ").append(_uiState.value.backendInfo.ifBlank { "Unavailable" }).append('\n')
-                    append("Test: 128 prompt tokens / 32 generation tokens / 2 repetitions\n\n")
+                        .append(" MiB total\\n")
+                    append("Model: ").append(activeModel?.name ?: "Unknown").append('\\n')
+                    append("GPU: ").append(_uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" }).append('\\n')
+                    append("Backend: ").append(_uiState.value.backendInfo.ifBlank { "Unavailable" }).append('\\n')
+                    append("Test: 128 prompt tokens / 32 generation tokens / 2 repetitions\\n\\n")
                     append(nativeResult)
-                    append("\n\nThis is a measurement from this device and selected backend, not a cross-device ranking.")
+                    append("\\n\\nThis is a measurement from this device and selected backend, not a cross-device ranking.")
                 }
                 val record = DeviceBenchmarkRecord(
                     timestampMillis = System.currentTimeMillis(),
@@ -344,13 +378,13 @@ class SettingsViewModel @Inject constructor(
                     apiLevel = Build.VERSION.SDK_INT,
                     vulkanVersion = vulkanVersion,
                     gpuDriverInfo = gpuDriverInfo,
-                    modelSha256 = _uiState.value.activeModel?.sha256.orEmpty(),
-                    modelSizeBytes = _uiState.value.activeModel?.sizeBytes ?: 0L,
+                    modelSha256 = activeModel?.sha256.orEmpty(),
+                    modelSizeBytes = activeModel?.sizeBytes ?: 0L,
                     contextSize = settingsRepository.contextSize,
                     thermalStatus = runtimeSnapshot.thermalStatus,
                     totalRamBytes = runtimeSnapshot.totalRamBytes,
                     availableRamBytes = runtimeSnapshot.availableRamBytes,
-                    modelName = _uiState.value.activeModel?.name ?: "Unknown",
+                    modelName = activeModel?.name ?: "Unknown",
                     gpu = _uiState.value.gpuDeviceName.ifBlank { "No GPU backend reported" },
                     backend = _uiState.value.backendInfo.ifBlank { "Unavailable" },
                     promptTokens = 128,
@@ -358,24 +392,93 @@ class SettingsViewModel @Inject constructor(
                     repetitions = 2,
                     nativeResult = nativeResult
                 )
-                val updatedHistory = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val updatedHistory = withContext(Dispatchers.IO) {
                     benchmarkHistoryStore.append(record)
                 }
                 _uiState.update {
                     it.copy(
                         isBenchmarkRunning = false,
+                        isBenchmarkPaused = false,
+                        isBenchmarkStopping = false,
                         benchmarkResult = report,
                         benchmarkHistory = updatedHistory
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isBenchmarkRunning = false,
-                        benchmarkResult = "Benchmark failed: " + (e.message ?: "unknown error")
-                    )
+                if (benchmarkResetRequested) {
+                    finishBenchmarkReset()
+                } else if (benchmarkStopRequested) {
+                    finishBenchmarkPause()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isBenchmarkRunning = false,
+                            isBenchmarkPaused = false,
+                            isBenchmarkStopping = false,
+                            benchmarkResult = "Benchmark failed: " + (e.message ?: "unknown error")
+                        )
+                    }
                 }
+            } finally {
+                benchmarkJob = null
             }
+        }
+    }
+
+    fun stopOnDeviceBenchmark() {
+        if (!_uiState.value.isBenchmarkRunning || _uiState.value.isBenchmarkStopping) return
+        benchmarkStopRequested = true
+        _uiState.update { it.copy(isBenchmarkStopping = true) }
+        modelManager.requestBenchmarkStop()
+    }
+
+    fun resetOnDeviceBenchmark() {
+        if (_uiState.value.isBenchmarkRunning) {
+            benchmarkResetRequested = true
+            benchmarkStopRequested = true
+            _uiState.update { it.copy(isBenchmarkStopping = true) }
+            modelManager.requestBenchmarkStop()
+            return
+        }
+        viewModelScope.launch {
+            runCatching { modelManager.resetBenchmark() }
+            _uiState.update {
+                it.copy(
+                    isBenchmarkRunning = false,
+                    isBenchmarkPaused = false,
+                    isBenchmarkStopping = false,
+                    benchmarkResult = null
+                )
+            }
+            benchmarkStopRequested = false
+            benchmarkResetRequested = false
+        }
+    }
+
+    private suspend fun finishBenchmarkPause() {
+        _uiState.update {
+            it.copy(
+                isBenchmarkRunning = false,
+                isBenchmarkPaused = true,
+                isBenchmarkStopping = false,
+                benchmarkResult = "Benchmark paused. Resume to continue from the last completed repetition."
+            )
+        }
+    }
+
+    private suspend fun finishBenchmarkReset() {
+        runCatching { modelManager.resetBenchmark() }
+        benchmarkStopRequested = false
+        benchmarkResetRequested = false
+        _uiState.update {
+            it.copy(
+                isBenchmarkRunning = false,
+                isBenchmarkPaused = false,
+                isBenchmarkStopping = false,
+                benchmarkResult = null
+            )
         }
     }
 
