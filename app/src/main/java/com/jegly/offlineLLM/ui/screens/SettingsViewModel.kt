@@ -344,6 +344,10 @@ class SettingsViewModel @Inject constructor(
                     else finishBenchmarkPause()
                     return@launch
                 }
+                if (benchmarkResetRequested) {
+                    finishBenchmarkReset()
+                    return@launch
+                }
 
                 val device = listOf(Build.MANUFACTURER, Build.MODEL)
                     .filter { it.isNotBlank() }
