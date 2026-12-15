@@ -211,6 +211,18 @@ class SmolLM {
         return response
     }
 
+    /** Requests a safe pause between native benchmark decode steps. */
+    fun requestBenchmarkStop() {
+        val ptr = nativePtr
+        if (ptr != 0L) requestBenchmarkStop(ptr)
+    }
+
+    /** Discards saved partial benchmark progress before a fresh run. */
+    fun resetBenchmark() {
+        val ptr = nativePtr
+        if (ptr != 0L) resetBenchmark(ptr)
+    }
+
     fun benchModel(pp: Int, tg: Int, pl: Int, nr: Int): String {
         verifyHandle()
         return benchModel(nativePtr, pp, tg, pl, nr)
@@ -251,5 +263,7 @@ class SmolLM {
     private external fun completionLoop(modelPtr: Long): String
     private external fun requestStop(modelPtr: Long)
     private external fun stopCompletion(modelPtr: Long)
+    private external fun requestBenchmarkStop(modelPtr: Long)
+    private external fun resetBenchmark(modelPtr: Long)
     private external fun benchModel(modelPtr: Long, pp: Int, tg: Int, pl: Int, nr: Int): String
 }
