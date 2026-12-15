@@ -302,6 +302,18 @@ class InferenceEngine {
      * Runs the pinned llama.cpp benchmark on the already-loaded model/backend.
      * The call is serialized with generation and never changes GPU settings.
      */
+    /** Signal the native benchmark loop to pause at its next safe decode boundary. */
+    fun requestBenchmarkStop() {
+        if (isModelLoaded.get()) instance.requestBenchmarkStop()
+    }
+
+    /** Clear any retained partial benchmark session before a fresh run. */
+    suspend fun resetBenchmark() {
+        nativeMutex.withLock {
+            if (isModelLoaded.get()) instance.resetBenchmark()
+        }
+    }
+
     suspend fun runBenchmark(
         promptTokens: Int = 128,
         generationTokens: Int = 32,
