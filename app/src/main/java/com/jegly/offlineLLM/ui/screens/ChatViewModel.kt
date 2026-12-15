@@ -250,7 +250,10 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadModelForConversation(conversation: Conversation): Boolean {
+    private suspend fun loadModelForConversation(
+        conversation: Conversation,
+        historyOverride: List<Pair<String, String>>? = null
+    ): Boolean {
         val modelId = settingsRepository.activeModelId
         if (modelId == -1L) return false
 
@@ -270,8 +273,8 @@ class ChatViewModel @Inject constructor(
             baseSystemPrompt + "\nFor mathematical expressions, use dollar-delimited inline LaTeX and double-dollar-delimited block LaTeX."
         } else baseSystemPrompt
 
-        val messages = chatRepository.getMessagesSync(conversation.id)
-        val history = messages.map { it.role to it.content }
+        val history = historyOverride ?: chatRepository.getMessagesSync(conversation.id)
+            .map { it.role to it.content }
         val loaded = CompletableDeferred<Boolean>()
         modelManager.loadModel(
             modelId = modelId,
@@ -361,16 +364,34 @@ class ChatViewModel @Inject constructor(
         _uiState.update { it.copy(isListening = false) }
     }
 
-    fun sendMessage(text: String) {
-        if (_uiState.value.isGenerating || _uiState.value.pendingFunctionCall != null) return
+    fun sendMessage(text: String, reservationAlreadyHeld: Boolean = false) {
+        if (_uiState.value.isGenerating || _uiState.value.pendingFunctionCall != null) {
+            if (reservationAlreadyHeld) {
+                sendRequestReserved.set(false)
+                _uiState.update { it.copy(isPreparingMessage = false) }
+            }
+            return
+        }
         val sanitizedInput = SecurityUtils.sanitizePrompt(text)
         val functionMode = sanitizedInput.startsWith("/functions ", ignoreCase = true)
         val sanitized = if (functionMode) sanitizedInput.substringAfter(' ').trim() else sanitizedInput
         val attachments = _uiState.value.pendingAttachments
-        if (sanitized.isBlank() && attachments.isEmpty()) return
+        if (sanitized.isBlank() && attachments.isEmpty()) {
+            if (reservationAlreadyHeld) {
+                sendRequestReserved.set(false)
+                _uiState.update { it.copy(isPreparingMessage = false) }
+            }
+            return
+        }
 
-        val conversation = _uiState.value.currentConversation ?: return
-        if (!sendRequestReserved.compareAndSet(false, true)) return
+        val conversation = _uiState.value.currentConversation ?: run {
+            if (reservationAlreadyHeld) {
+                sendRequestReserved.set(false)
+                _uiState.update { it.copy(isPreparingMessage = false) }
+            }
+            return
+        }
+        if (!reservationAlreadyHeld && !sendRequestReserved.compareAndSet(false, true)) return
         _uiState.update { it.copy(isPreparingMessage = true, errorMessage = null) }
 
         // Slash commands are explicit user-invoked local tools. They do not execute
@@ -955,23 +976,45 @@ class ChatViewModel @Inject constructor(
         navigationJob?.cancel()
         navigationJob = viewModelScope.launch {
             var readyToSend = false
+            var replacementContextLoaded = false
             try {
-                // Hold the request reservation while the native context is rebuilt.
-                inferenceEngine.stopGeneration()
-                modelManager.unloadModel()
-                val removed = chatRepository.removeMessagesFromUserTurn(messageId)
-                if (removed.isNullOrEmpty()) {
+                // Build the replacement native context before changing persistent history.
+                val originalMessages = chatRepository.getMessagesSync(conversation.id)
+                val editPlan = ChatMessageActionPolicy.planUserMessageEdit(originalMessages, messageId)
+                if (editPlan == null) {
                     _uiState.update { it.copy(errorMessage = "Only a user message in this chat can be edited.") }
-                    loadModelForConversation(conversation)
                     return@launch
                 }
 
-                val editedTurn = removed.first()
-                removed.drop(1).forEach { deleteMessageAttachments(it) }
-                val retainedAttachments = LocalAttachmentStore.decodeAttachments(editedTurn.attachmentsJson)
-                    .filter { attachment ->
-                        runCatching { attachmentStore.fileFor(attachment).isFile }.getOrDefault(false)
+                val retainedAttachments = LocalAttachmentStore.decodeAttachments(
+                    editPlan.editedMessage.attachmentsJson
+                ).filter { attachment ->
+                    runCatching { attachmentStore.fileFor(attachment).isFile }.getOrDefault(false)
+                }
+                val replacementHistory = editPlan.historyBeforeEdit.map { it.role to it.content }
+
+                inferenceEngine.stopGeneration()
+                modelManager.unloadModel()
+                val loaded = loadModelForConversation(conversation, replacementHistory)
+                if (!loaded) {
+                    _uiState.update {
+                        it.copy(errorMessage = it.errorMessage ?: "Model did not finish loading; original chat history was preserved.")
                     }
+                    return@launch
+                }
+                replacementContextLoaded = true
+
+                // Truncate only after the new native context is ready.
+                val removed = chatRepository.removeMessagesFromUserTurn(messageId)
+                if (removed.isNullOrEmpty()) {
+                    modelManager.unloadModel()
+                    replacementContextLoaded = false
+                    loadModelForConversation(conversation)
+                    _uiState.update { it.copy(errorMessage = "The message changed before it could be edited. Original history was preserved.") }
+                    return@launch
+                }
+
+                removed.drop(1).forEach { deleteMessageAttachments(it) }
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
@@ -982,15 +1025,16 @@ class ChatViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                readyToSend = loadModelForConversation(conversation)
-                if (!readyToSend) {
-                    _uiState.update {
-                        it.copy(errorMessage = it.errorMessage ?: "Model did not finish loading; edited message was not sent.")
-                    }
-                }
+                readyToSend = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                if (replacementContextLoaded) {
+                    runCatching {
+                        modelManager.unloadModel()
+                        loadModelForConversation(conversation)
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
@@ -1000,11 +1044,16 @@ class ChatViewModel @Inject constructor(
                     )
                 }
             } finally {
-                sendRequestReserved.set(false)
-                _uiState.update { it.copy(isPreparingMessage = false, isStoppingGeneration = false) }
+                if (readyToSend) {
+                    // Transfer the request reservation directly into sendMessage.
+                    _uiState.update { it.copy(isPreparingMessage = true, isStoppingGeneration = false) }
+                } else {
+                    sendRequestReserved.set(false)
+                    _uiState.update { it.copy(isPreparingMessage = false, isStoppingGeneration = false) }
+                }
             }
 
-            if (readyToSend) sendMessage(cleanText)
+            if (readyToSend) sendMessage(cleanText, reservationAlreadyHeld = true)
         }
     }
 

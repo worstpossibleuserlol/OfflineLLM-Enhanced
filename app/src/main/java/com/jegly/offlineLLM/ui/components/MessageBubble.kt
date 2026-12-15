@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +32,7 @@ fun MessageBubble(
     content: String,
     isUser: Boolean,
     onLongPress: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
     onSpeak: (() -> Unit)? = null,
     onStopSpeaking: (() -> Unit)? = null,
     isSpeaking: Boolean = false,
@@ -76,22 +78,33 @@ fun MessageBubble(
                         )
                     }
                 }
-                // TTS button for assistant messages only
-                if (!isUser && onSpeak != null) {
+                if (onCopy != null || (!isUser && onSpeak != null)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        IconButton(
-                            onClick = { if (isSpeaking) onStopSpeaking?.invoke() else onSpeak() },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (isSpeaking) "Stop" else "Read aloud",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(18.dp),
-                            )
+                        if (onCopy != null) {
+                            IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = "Copy message",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        if (!isUser && onSpeak != null) {
+                            IconButton(
+                                onClick = { if (isSpeaking) onStopSpeaking?.invoke() else onSpeak() },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = if (isSpeaking) "Stop" else "Read aloud",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }

@@ -1,6 +1,8 @@
 package com.jegly.offlineLLM.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -505,6 +507,12 @@ fun ChatScreen(
                             ) {
                                 { deleteTarget = message }
                             } else null,
+                            onCopy = {
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText("OfflineLLM message", message.content)
+                                )
+                            },
                             onSpeak = if (message.role == "assistant") {
                                 { viewModel.speakMessage(message.id, message.content) }
                             } else null,

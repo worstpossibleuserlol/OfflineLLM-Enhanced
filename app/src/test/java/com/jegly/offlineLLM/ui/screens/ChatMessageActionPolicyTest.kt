@@ -10,6 +10,30 @@ class ChatMessageActionPolicyTest {
         Message(id = id, conversationId = "chat-1", role = role, content = id)
 
     @Test
+    fun editPlanKeepsOnlyHistoryBeforeEditedUserTurn() {
+        val history = listOf(
+            message("user-1", "user"),
+            message("assistant-1", "assistant"),
+            message("user-2", "user"),
+            message("assistant-2", "assistant")
+        )
+
+        val plan = ChatMessageActionPolicy.planUserMessageEdit(history, "user-2")
+
+        assertEquals("user-2", plan?.editedMessage?.id)
+        assertEquals(listOf("user-1", "assistant-1"), plan?.historyBeforeEdit?.map { it.id })
+        assertEquals(4, history.size)
+    }
+
+    @Test
+    fun editPlanRejectsMissingAndAssistantMessages() {
+        val history = listOf(message("user-1", "user"), message("assistant-1", "assistant"))
+
+        assertNull(ChatMessageActionPolicy.planUserMessageEdit(history, "missing"))
+        assertNull(ChatMessageActionPolicy.planUserMessageEdit(history, "assistant-1"))
+    }
+
+    @Test
     fun assistantRegenerationUsesNearestEarlierUserTurn() {
         val history = listOf(
             message("user-1", "user"),
