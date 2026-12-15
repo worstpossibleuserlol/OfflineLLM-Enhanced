@@ -681,20 +681,52 @@ LLMInference::~LLMInference() {
     if (_sampler) llama_sampler_free(_sampler);
 }
 
+void LLMInference::requestBenchmarkStop() noexcept {
+    _benchmarkStopRequested.store(true, std::memory_order_release);
+}
+
+void LLMInference::resetBenchmark() noexcept {
+    _benchmarkStopRequested.store(false, std::memory_order_release);
+    _benchmarkSession = {};
+}
+
 std::string
 LLMInference::benchModel(int pp, int tg, int pl, int nr) {
-    g_batch     = llama_batch_init(pp, 0, pl);
-    auto pp_avg = 0.0;
-    auto tg_avg = 0.0;
-    auto pp_std = 0.0;
-    auto tg_std = 0.0;
+    if (!_benchmarkSession.active ||
+        _benchmarkSession.pp != pp ||
+        _benchmarkSession.tg != tg ||
+        _benchmarkSession.pl != pl ||
+        _benchmarkSession.nr != nr) {
+        _benchmarkSession = {};
+        _benchmarkSession.active = true;
+        _benchmarkSession.pp = pp;
+        _benchmarkSession.tg = tg;
+        _benchmarkSession.pl = pl;
+        _benchmarkSession.nr = nr;
+    }
 
-    int i, j;
-    int nri;
-    for (nri = 0; nri < nr; nri++) {
+    // A resumed benchmark continues with the first unfinished repetition.
+    // If stop lands during a repetition, that repetition is discarded and
+    // retried from its beginning; completed repetitions remain accumulated.
+    _benchmarkStopRequested.store(false, std::memory_order_release);
+    g_batch = llama_batch_init(pp, 0, pl);
+    auto cleanupBatch = [this]() {
+        if (g_batch.token != nullptr) {
+            llama_batch_free(g_batch);
+            g_batch = {};
+        }
+    };
+
+    while (_benchmarkSession.completed < nr) {
+        if (_benchmarkStopRequested.load(std::memory_order_acquire)) {
+            llama_memory_clear(llama_get_memory(this->_ctx), false);
+            _prevLen = 0;
+            cleanupBatch();
+            return "__BENCHMARK_PAUSED__";
+        }
+
         batchClear(g_batch);
-        const int n_tokens = pp;
-        for (i = 0; i < n_tokens; i++) {
+        for (int i = 0; i < pp; i++) {
             batchAdd(g_batch, 1, i, { 0 }, false);
         }
         g_batch.logits[g_batch.n_tokens - 1] = true;
@@ -708,9 +740,14 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
 
         llama_memory_clear(llama_get_memory(this->_ctx), false);
         const auto t_tg_start = ggml_time_us();
-        for (i = 0; i < tg; i++) {
+        bool interrupted = false;
+        for (int i = 0; i < tg; i++) {
+            if (_benchmarkStopRequested.load(std::memory_order_acquire)) {
+                interrupted = true;
+                break;
+            }
             batchClear(g_batch);
-            for (j = 0; j < pl; j++) {
+            for (int j = 0; j < pl; j++) {
                 batchAdd(g_batch, 0, i, { j }, true);
             }
             if (llama_decode(this->_ctx, g_batch) != 0) {
@@ -719,47 +756,52 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
         }
         const auto t_tg_end = ggml_time_us();
 
-        llama_memory_clear(llama_get_memory(this->_ctx), false);
+        if (interrupted || _benchmarkStopRequested.load(std::memory_order_acquire)) {
+            llama_memory_clear(llama_get_memory(this->_ctx), false);
+            _prevLen = 0;
+            cleanupBatch();
+            return "__BENCHMARK_PAUSED__";
+        }
 
+        llama_memory_clear(llama_get_memory(this->_ctx), false);
         const auto t_pp = double(t_pp_end - t_pp_start) / 1000000.0;
         const auto t_tg = double(t_tg_end - t_tg_start) / 1000000.0;
-        const auto speed_pp = double(pp) / t_pp;
-        const auto speed_tg = double(pl * tg) / t_tg;
-
-        pp_avg += speed_pp;
-        tg_avg += speed_tg;
-        pp_std += speed_pp * speed_pp;
-        tg_std += speed_tg * speed_tg;
+        if (t_pp > 0.0 && t_tg > 0.0) {
+            const auto speed_pp = double(pp) / t_pp;
+            const auto speed_tg = double(pl * tg) / t_tg;
+            _benchmarkSession.ppAvg += speed_pp;
+            _benchmarkSession.tgAvg += speed_tg;
+            _benchmarkSession.ppSquares += speed_pp * speed_pp;
+            _benchmarkSession.tgSquares += speed_tg * speed_tg;
+            _benchmarkSession.completed++;
+        }
     }
 
-    llama_batch_free(g_batch);
-    g_batch = {};
-
-    // The benchmark clears llama.cpp's KV cache while using synthetic tokens.
-    // Reset incremental prompt bookkeeping too, so the next real chat turn
-    // replays the complete saved conversation instead of skipping its prefix.
+    cleanupBatch();
     _prevLen = 0;
 
-    pp_avg /= double(nr);
-    tg_avg /= double(nr);
-
-    if (nr > 1) {
-        pp_std = sqrt(pp_std / double(nr - 1) - pp_avg * pp_avg * double(nr) / double(nr - 1));
-        tg_std = sqrt(tg_std / double(nr - 1) - tg_avg * tg_avg * double(nr) / double(nr - 1));
-    } else {
-        pp_std = 0;
-        tg_std = 0;
+    const int completed = _benchmarkSession.completed;
+    const auto pp_avg = _benchmarkSession.ppAvg / double(completed);
+    const auto tg_avg = _benchmarkSession.tgAvg / double(completed);
+    auto pp_std = 0.0;
+    auto tg_std = 0.0;
+    if (completed > 1) {
+        pp_std = sqrt(_benchmarkSession.ppSquares / double(completed - 1) -
+                      pp_avg * pp_avg * double(completed) / double(completed - 1));
+        tg_std = sqrt(_benchmarkSession.tgSquares / double(completed - 1) -
+                      tg_avg * tg_avg * double(completed) / double(completed - 1));
     }
 
     char model_desc[128];
     llama_model_desc(this->_model, model_desc, sizeof(model_desc));
-    const auto model_size     = double(llama_model_size(this->_model)) / 1024.0 / 1024.0 / 1024.0;
+    const auto model_size = double(llama_model_size(this->_model)) / 1024.0 / 1024.0 / 1024.0;
     const auto model_n_params = double(llama_model_n_params(this->_model)) / 1e9;
 
     std::stringstream result;
     result << std::setprecision(3);
-    result << "Model: " << model_desc << " | " << model_size << " GiB | " << model_n_params << "B params\n";
-    result << "PP " << pp << ": " << pp_avg << " +/- " << pp_std << " t/s\n";
-    result << "TG " << tg << ": " << tg_avg << " +/- " << tg_std << " t/s\n";
+    result << "Model: " << model_desc << " | " << model_size << " GiB | " << model_n_params << "B params\\n";
+    result << "PP " << pp << ": " << pp_avg << " +/- " << pp_std << " t/s\\n";
+    result << "TG " << tg << ": " << tg_avg << " +/- " << tg_std << " t/s\\n";
+    _benchmarkSession = {};
     return result.str();
 }
