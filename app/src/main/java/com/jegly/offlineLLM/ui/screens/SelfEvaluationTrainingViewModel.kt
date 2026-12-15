@@ -198,9 +198,20 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
                         _state.update { it.copy(phase = "Resuming question $questionNumber") }
                     }
 
+                    val activeQuestion = question
+                        ?: throw IllegalStateException("The question generator did not create an assessment item.")
                     var questionPassed = false
                     while (!questionPassed) {
                         coroutineContext.ensureActive()
+                        if (config.maxAttemptsPerQuestion > 0 && attempts.size >= config.maxAttemptsPerQuestion) {
+                            _state.update {
+                                it.copy(
+                                    phase = "Paused at question $questionNumber",
+                                    status = "Attempt limit already reached. Increase the limit or choose unlimited retries to continue this question.",
+                                )
+                            }
+                            return@launch
+                        }
                         val attemptNumber = attempts.size + 1
                         _state.update {
                             it.copy(
@@ -221,15 +232,15 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
                                 "Use the correction to answer the original question accurately. Do not simply repeat the correction unless it answers the question."
                         }
                         loadRoleModel(config.targetModelId, targetSystemPrompt)
-                        val answer = generate(question.question)
+                        val answer = generate(activeQuestion.question)
                         _state.update { it.copy(currentAnswer = answer, phase = "Grading attempt $attemptNumber") }
 
                         val judgeSystemPrompt = buildJudgeSystemPrompt(config.gradingStrictness)
                         loadRoleModel(config.judgeModelId, judgeSystemPrompt)
                         val grade = SelfEvaluationTrainingPolicy.parseGrade(
-                            generate(buildJudgePrompt(question, answer))
+                            generate(buildJudgePrompt(activeQuestion, answer))
                         )
-                        val correction = grade.correction.ifBlank { question.referenceAnswer }
+                        val correction = grade.correction.ifBlank { activeQuestion.referenceAnswer }
                         val attempt = SelfEvaluationAttempt(
                             number = attemptNumber,
                             answer = answer,
@@ -251,9 +262,9 @@ class SelfEvaluationTrainingViewModel @Inject constructor(
                         if (grade.correct) {
                             val modelNames = _state.value.models.associate { it.id to it.name }
                             val record = SelfEvaluationRecord(
-                                question = question.question,
-                                referenceAnswer = question.referenceAnswer,
-                                rubric = question.rubric,
+                                question = activeQuestion.question,
+                                referenceAnswer = activeQuestion.referenceAnswer,
+                                rubric = activeQuestion.rubric,
                                 targetModelName = modelNames[config.targetModelId] ?: "Model ${config.targetModelId}",
                                 judgeModelName = modelNames[config.judgeModelId] ?: "Model ${config.judgeModelId}",
                                 topic = config.topic,
