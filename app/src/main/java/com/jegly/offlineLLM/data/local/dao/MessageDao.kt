@@ -31,6 +31,6 @@ interface MessageDao {
     @Query("DELETE FROM messages")
     suspend fun deleteAll()
 
-    @Query("SELECT * FROM messages WHERE content LIKE '%' || :query || '%' ORDER BY timestamp DESC")
+    @Query("SELECT * FROM messages WHERE instr(lower(content), lower(:query)) > 0 ORDER BY timestamp DESC LIMIT 100")
     fun search(query: String): Flow<List<Message>>
 }

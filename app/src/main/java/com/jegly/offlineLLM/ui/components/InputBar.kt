@@ -18,6 +18,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -36,6 +37,7 @@ fun InputBar(
     onSend: () -> Unit,
     onStop: () -> Unit,
     isGenerating: Boolean,
+    isStoppingGeneration: Boolean = false,
     enabled: Boolean,
     onAttach: () -> Unit,
     onVoice: () -> Unit,
@@ -89,16 +91,25 @@ fun InputBar(
             if (generating) {
                 FilledIconButton(
                     onClick = onStop,
+                    enabled = !isStoppingGeneration,
                     modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Stop,
-                        contentDescription = "Stop generation",
-                        tint = MaterialTheme.colorScheme.onError
-                    )
+                    if (isStoppingGeneration) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Stop,
+                            contentDescription = "Stop generation",
+                            tint = MaterialTheme.colorScheme.onError
+                        )
+                    }
                 }
             } else {
                 FilledIconButton(

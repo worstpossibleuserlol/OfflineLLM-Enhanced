@@ -172,6 +172,10 @@ class InferenceEngine {
                 return
             }
 
+            val cancellationCallbackDelivered = AtomicBoolean(false)
+            val notifyCancelled: () -> Unit = {
+                if (cancellationCallbackDelivered.compareAndSet(false, true)) onCancelled()
+            }
             val launchedJob = CoroutineScope(Dispatchers.Default).launch {
                 try {
                     isGenerating = true
@@ -232,6 +236,7 @@ class InferenceEngine {
                         } else it
                     }
 
+                    generationReserved.set(false)
                     withContext(Dispatchers.Main) {
                         isGenerating = false
                         onComplete(
@@ -245,11 +250,12 @@ class InferenceEngine {
                     }
                 } catch (e: CancellationException) {
                     isGenerating = false
-                    // The generation job is already cancelled. Use a non-cancellable
-                    // Main dispatch so the UI always receives the cancellation state.
-                    withContext(NonCancellable + Dispatchers.Main) { onCancelled() }
+                    generationReserved.set(false)
+                    // The native mutex has been released before the UI can start another turn.
+                    withContext(NonCancellable + Dispatchers.Main) { notifyCancelled() }
                 } catch (e: Exception) {
                     isGenerating = false
+                    generationReserved.set(false)
                     withContext(Dispatchers.Main) { onError(e) }
                 } finally {
                     mediaInputs.filter { it.deleteAfterUse }.forEach { media ->
@@ -259,7 +265,13 @@ class InferenceEngine {
                 }
             }
             generationJob = launchedJob
-            launchedJob.invokeOnCompletion { generationReserved.set(false) }
+            launchedJob.invokeOnCompletion { cause ->
+                generationReserved.set(false)
+                if (cause is CancellationException) {
+                    // Covers cancellation before the coroutine body has started.
+                    CoroutineScope(NonCancellable + Dispatchers.Main).launch { notifyCancelled() }
+                }
+            }
         }
     }
 

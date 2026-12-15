@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -136,6 +137,7 @@ fun ChatScreen(
     var editText by rememberSaveable { mutableStateOf("") }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchAllChats by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -167,6 +169,11 @@ fun ChatScreen(
         if (searchQuery.isBlank()) uiState.messages
         else uiState.messages.filter { it.content.contains(searchQuery, ignoreCase = true) }
     }
+
+    LaunchedEffect(showSearch, searchAllChats, searchQuery) {
+        if (showSearch && searchAllChats) viewModel.searchAllMessages(searchQuery)
+        else viewModel.clearGlobalSearch()
+    }
     val scrollTargetIndex = when {
         uiState.isGenerating -> displayMessages.size
         uiState.messages.isEmpty() -> 0
@@ -197,8 +204,8 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(scrollTargetIndex, uiState.isGenerating, autoScrollEnabled) {
-        if (!autoScrollEnabled || scrollTargetIndex < 0) return@LaunchedEffect
+    LaunchedEffect(scrollTargetIndex, uiState.isGenerating, autoScrollEnabled, uiState.targetMessageId, showSearch, searchAllChats) {
+        if (!autoScrollEnabled || scrollTargetIndex < 0 || uiState.targetMessageId != null || (showSearch && searchAllChats)) return@LaunchedEffect
 
         listState.scrollToItem(scrollTargetIndex)
         if (uiState.isGenerating) {
@@ -209,6 +216,16 @@ fun ChatScreen(
                 .collect {
                     if (autoScrollEnabled) listState.scrollToItem(scrollTargetIndex)
                 }
+        }
+    }
+
+    LaunchedEffect(uiState.targetMessageId, uiState.messages) {
+        val targetId = uiState.targetMessageId ?: return@LaunchedEffect
+        val targetIndex = uiState.messages.indexOfFirst { it.id == targetId }
+        if (targetIndex >= 0) {
+            autoScrollEnabled = false
+            listState.animateScrollToItem(targetIndex)
+            viewModel.clearTargetMessage()
         }
     }
 
@@ -281,7 +298,13 @@ fun ChatScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showSearch = !showSearch; if (!showSearch) searchQuery = "" }) {
+                        IconButton(onClick = {
+                            showSearch = !showSearch
+                            if (!showSearch) {
+                                searchQuery = ""
+                                searchAllChats = false
+                            }
+                        }) {
                             Icon(
                                 if (showSearch) Icons.Filled.Close else Icons.Filled.Search,
                                 contentDescription = "Search"
@@ -350,23 +373,29 @@ fun ChatScreen(
 
                 // Search bar
                 if (showSearch) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        placeholder = { Text("Search messages\u2026") },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Clear")
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("Search messages…") },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Clear")
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                        TextButton(onClick = { searchAllChats = !searchAllChats }) {
+                            Text(if (searchAllChats) "All chats" else "This chat")
+                        }
+                    }
                 }
 
                 LazyColumn(
@@ -377,6 +406,62 @@ fun ChatScreen(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (showSearch && searchAllChats) {
+                        if (searchQuery.isBlank()) {
+                            item {
+                                Text(
+                                    "Search message text across all your conversations.",
+                                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else if (uiState.isSearchingAllChats) {
+                            item {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    CircularProgressIndicator()
+                                    Text("Searching all chats…", modifier = Modifier.padding(top = 8.dp))
+                                }
+                            }
+                        } else if (uiState.globalSearchResults.isEmpty()) {
+                            item {
+                                Text(
+                                    "No matching messages found.",
+                                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        items(uiState.globalSearchResults, key = { "global-search-${it.message.id}" }) { result ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.openSearchResult(result.conversationId, result.message.id)
+                                        showSearch = false
+                                        searchAllChats = false
+                                        searchQuery = ""
+                                    }
+                                    .padding(12.dp)
+                            ) {
+                                Text(result.conversationTitle, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (result.message.role == "user") "You" else "Assistant",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    result.message.content,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            HorizontalDivider()
+                        }
+                    } else {
                     if (uiState.messages.isEmpty() && !uiState.isGenerating) {
                         item {
                             Box(
@@ -422,7 +507,8 @@ fun ChatScreen(
                         )
                     }
 
-                    if (uiState.isGenerating) {
+                    }
+                    if (uiState.isGenerating && !(showSearch && searchAllChats)) {
                         item {
                             if (uiState.partialResponse.isNotEmpty()) {
                                 StreamingMessage(partialResponse = uiState.partialResponse)
@@ -480,6 +566,7 @@ fun ChatScreen(
                     },
                     onStop = { viewModel.stopGeneration() },
                     isGenerating = uiState.isGenerating,
+                    isStoppingGeneration = uiState.isStoppingGeneration,
                     enabled = uiState.modelState is ModelManager.ModelState.Ready,
                     onAttach = { attachmentPicker.launch(arrayOf("*/*")) },
                     onVoice = {
@@ -502,7 +589,7 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Message Actions") },
-            text = { Text("Branch from this point, edit a user message and regenerate, or delete it?") },
+            text = { Text("Branch from this point, edit a user message, regenerate an assistant response, or delete it?") },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
@@ -515,6 +602,11 @@ fun ChatScreen(
                             editText = deleteTarget?.content.orEmpty()
                             deleteTarget = null
                         }) { Text("Edit") }
+                    } else if (deleteTarget?.role == "assistant") {
+                        TextButton(onClick = {
+                            deleteTarget?.let { viewModel.regenerateAssistant(it.id) }
+                            deleteTarget = null
+                        }) { Text("Regenerate") }
                     }
                     TextButton(onClick = {
                         deleteTarget?.let { viewModel.deleteMessage(it.id) }

@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
@@ -44,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -54,6 +56,7 @@ data class ChatUiState(
     val messages: List<Message> = emptyList(),
     val partialResponse: String = "",
     val isGenerating: Boolean = false,
+    val isStoppingGeneration: Boolean = false,
     val modelState: ModelManager.ModelState = ModelManager.ModelState.NotLoaded,
     val tokensPerSecond: Float? = null,
     val memoryStatus: com.jegly.offlineLLM.utils.MemoryStatus? = null,
@@ -67,6 +70,15 @@ data class ChatUiState(
     val transcribedText: String = "",
     val isListening: Boolean = false,
     val pendingFunctionCall: PendingFunctionCall? = null,
+    val globalSearchResults: List<ChatSearchResult> = emptyList(),
+    val isSearchingAllChats: Boolean = false,
+    val targetMessageId: String? = null,
+)
+
+data class ChatSearchResult(
+    val message: Message,
+    val conversationId: String,
+    val conversationTitle: String,
 )
 
 @HiltViewModel
@@ -98,6 +110,7 @@ class ChatViewModel @Inject constructor(
         onError = { message -> _uiState.update { it.copy(isListening = false, errorMessage = message) } }
     )
     private var navigationJob: kotlinx.coroutines.Job? = null
+    private var messageSearchJob: kotlinx.coroutines.Job? = null
     @Volatile private var initialized = false
 
     init {
@@ -221,7 +234,7 @@ class ChatViewModel @Inject constructor(
                 ?: return@launch
             if (_uiState.value.isGenerating) {
                 inferenceEngine.stopGeneration()
-                _uiState.update { it.copy(isGenerating = false, partialResponse = "") }
+                _uiState.update { it.copy(isGenerating = false, isStoppingGeneration = false, partialResponse = "") }
             }
             _uiState.update { it.copy(contextUsed = 0, errorMessage = null) }
             val restored = loadModelForConversation(conversation)
@@ -345,6 +358,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun sendMessage(text: String) {
+        if (_uiState.value.isGenerating) return
         val sanitizedInput = SecurityUtils.sanitizePrompt(text)
         val functionMode = sanitizedInput.startsWith("/functions ", ignoreCase = true)
         val sanitized = if (functionMode) sanitizedInput.substringAfter(' ').trim() else sanitizedInput
@@ -469,6 +483,7 @@ class ChatViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isGenerating = true,
+                    isStoppingGeneration = false,
                     partialResponse = "",
                     tokensPerSecond = null,
                     errorMessage = null,
@@ -506,6 +521,7 @@ class ChatViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isGenerating = false,
+                                isStoppingGeneration = false,
                                 partialResponse = "",
                                 tokensPerSecond = result.tokensPerSecond,
                                 contextUsed = result.contextLengthUsed,
@@ -520,21 +536,21 @@ class ChatViewModel @Inject constructor(
                 },
                 onCancelled = {
                     val partial = _uiState.value.partialResponse
-                    if (partial.isNotBlank()) {
-                        viewModelScope.launch {
-                            chatRepository.addMessage(
-                                conversation.id, "assistant", partial
-                            )
+                    viewModelScope.launch {
+                        if (partial.isNotBlank()) {
+                            chatRepository.addMessage(conversation.id, "assistant", partial)
                         }
-                    }
-                    _uiState.update {
-                        it.copy(isGenerating = false, partialResponse = "")
+                        // Unlock Send only after the partial answer is safely persisted.
+                        _uiState.update {
+                            it.copy(isGenerating = false, isStoppingGeneration = false, partialResponse = "")
+                        }
                     }
                 },
                 onError = { e ->
                     _uiState.update {
                         it.copy(
                             isGenerating = false,
+                            isStoppingGeneration = false,
                             partialResponse = "",
                             errorMessage = e.message,
                         )
@@ -591,6 +607,7 @@ class ChatViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isGenerating = true,
+                        isStoppingGeneration = false,
                         partialResponse = "",
                         tokensPerSecond = null,
                         errorMessage = null
@@ -619,6 +636,7 @@ class ChatViewModel @Inject constructor(
                             _uiState.update {
                                 it.copy(
                                     isGenerating = false,
+                                    isStoppingGeneration = false,
                                     partialResponse = "",
                                     tokensPerSecond = result.tokensPerSecond,
                                     contextUsed = result.contextLengthUsed,
@@ -628,12 +646,13 @@ class ChatViewModel @Inject constructor(
                         }
                     },
                     onCancelled = {
-                        _uiState.update { it.copy(isGenerating = false, partialResponse = "") }
+                        _uiState.update { it.copy(isGenerating = false, isStoppingGeneration = false, partialResponse = "") }
                     },
                     onError = { error ->
                         _uiState.update {
                             it.copy(
                                 isGenerating = false,
+                                isStoppingGeneration = false,
                                 partialResponse = "",
                                 errorMessage = error.message
                             )
@@ -644,6 +663,7 @@ class ChatViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
+                        isStoppingGeneration = false,
                         partialResponse = "",
                         errorMessage = "Could not run approved function: " + (error.message ?: "unknown error")
                     )
@@ -653,8 +673,11 @@ class ChatViewModel @Inject constructor(
     }
 
     fun stopGeneration() {
+        val state = _uiState.value
+        if (!state.isGenerating || state.isStoppingGeneration) return
+        // Keep Send disabled until the native cancellation callback confirms release.
+        _uiState.update { it.copy(isStoppingGeneration = true) }
         inferenceEngine.stopGeneration()
-        _uiState.update { it.copy(isGenerating = false) }
     }
 
     fun newConversation() {
@@ -666,7 +689,7 @@ class ChatViewModel @Inject constructor(
             if (partial.isNotBlank() && currentConv != null) {
                 chatRepository.addMessage(currentConv.id, "assistant", partial)
             }
-            _uiState.update { it.copy(isGenerating = false, partialResponse = "") }
+            _uiState.update { it.copy(isGenerating = false, isStoppingGeneration = false, partialResponse = "") }
             deleteStoredAttachments(_uiState.value.pendingAttachments)
             _uiState.update { it.copy(pendingAttachments = emptyList()) }
 
@@ -700,7 +723,7 @@ class ChatViewModel @Inject constructor(
             if (partial.isNotBlank() && currentConv != null) {
                 chatRepository.addMessage(currentConv.id, "assistant", partial)
             }
-            _uiState.update { it.copy(isGenerating = false, partialResponse = "") }
+            _uiState.update { it.copy(isGenerating = false, isStoppingGeneration = false, partialResponse = "") }
             deleteStoredAttachments(_uiState.value.pendingAttachments)
             _uiState.update { it.copy(pendingAttachments = emptyList()) }
 
@@ -775,6 +798,7 @@ class ChatViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
+                        isStoppingGeneration = false,
                         partialResponse = "",
                         contextUsed = 0,
                         pendingAttachments = retainedAttachments,
@@ -794,6 +818,19 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun regenerateAssistant(messageId: String) {
+        val conversation = _uiState.value.currentConversation ?: return
+        viewModelScope.launch {
+            val messages = chatRepository.getMessagesSync(conversation.id)
+            val userTurn = ChatMessageActionPolicy.userMessageForAssistant(messages, messageId)
+            if (userTurn == null) {
+                _uiState.update { it.copy(errorMessage = "No earlier user message was found for this response.") }
+                return@launch
+            }
+            editAndRegenerate(userTurn.id, userTurn.content)
+        }
+    }
+
     fun branchFromMessage(messageId: String) {
         val conversation = _uiState.value.currentConversation ?: return
         viewModelScope.launch {
@@ -808,6 +845,54 @@ class ChatViewModel @Inject constructor(
                 _uiState.update { it.copy(errorMessage = "Could not create chat branch: " + (e.message ?: "unknown error")) }
             }
         }
+    }
+
+    /** Searches message text across all local conversations with bounded results. */
+    fun searchAllMessages(query: String) {
+        messageSearchJob?.cancel()
+        val normalized = query.trim()
+        if (normalized.isBlank()) {
+            _uiState.update { it.copy(globalSearchResults = emptyList(), isSearchingAllChats = false) }
+            return
+        }
+        _uiState.update { it.copy(globalSearchResults = emptyList(), isSearchingAllChats = true) }
+        messageSearchJob = viewModelScope.launch {
+            try {
+                delay(180)
+                val messages = chatRepository.searchMessages(normalized).first().take(100)
+                val conversations = chatRepository.getAllConversationsSync().associateBy { it.id }
+                val results = messages.mapNotNull { message ->
+                    conversations[message.conversationId]?.let { conversation ->
+                        ChatSearchResult(message, conversation.id, conversation.title)
+                    }
+                }
+                _uiState.update { it.copy(globalSearchResults = results, isSearchingAllChats = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSearchingAllChats = false,
+                        errorMessage = "Chat search failed: " + (error.message ?: "unknown error")
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearGlobalSearch() {
+        messageSearchJob?.cancel()
+        _uiState.update { it.copy(globalSearchResults = emptyList(), isSearchingAllChats = false) }
+    }
+
+    fun openSearchResult(conversationId: String, messageId: String) {
+        val conversation = _uiState.value.conversations.firstOrNull { it.id == conversationId } ?: return
+        _uiState.update { it.copy(targetMessageId = messageId) }
+        switchConversation(conversation)
+    }
+
+    fun clearTargetMessage() {
+        _uiState.update { it.copy(targetMessageId = null) }
     }
 
     fun renameConversation(conversationId: String, newTitle: String) {
