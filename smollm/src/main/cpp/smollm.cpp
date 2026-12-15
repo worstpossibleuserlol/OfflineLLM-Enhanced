@@ -447,6 +447,28 @@ Java_com_jegly_offlineLLM_smollm_SmolLM_stopCompletion(
     }
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_jegly_offlineLLM_smollm_SmolLM_requestBenchmarkStop(
+    JNIEnv* env, jobject /*thiz*/, jlong modelPtr) {
+    try {
+        auto* inference = checkedHandle(env, modelPtr);
+        if (inference != nullptr) inference->requestBenchmarkStop();
+    } catch (...) {
+        // Cancellation is best-effort and must never mask the benchmark result.
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_jegly_offlineLLM_smollm_SmolLM_resetBenchmark(
+    JNIEnv* env, jobject /*thiz*/, jlong modelPtr) {
+    try {
+        auto* inference = checkedHandle(env, modelPtr);
+        if (inference != nullptr) inference->resetBenchmark();
+    } catch (...) {
+        // Reset is best-effort; the next benchmark starts a fresh session.
+    }
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_jegly_offlineLLM_smollm_SmolLM_benchModel(
     JNIEnv* env, jobject /*thiz*/, jlong modelPtr, jint pp, jint tg, jint pl, jint nr) {
