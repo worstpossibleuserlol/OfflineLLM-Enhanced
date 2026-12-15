@@ -217,6 +217,12 @@ class SmolLM {
         if (ptr != 0L) requestBenchmarkStop(ptr)
     }
 
+    /** Clears only the pause signal; retained repetition progress remains intact. */
+    fun prepareBenchmark() {
+        val ptr = nativePtr
+        if (ptr != 0L) prepareBenchmark(ptr)
+    }
+
     /** Discards saved partial benchmark progress before a fresh run. */
     fun resetBenchmark() {
         val ptr = nativePtr
@@ -264,6 +270,7 @@ class SmolLM {
     private external fun requestStop(modelPtr: Long)
     private external fun stopCompletion(modelPtr: Long)
     private external fun requestBenchmarkStop(modelPtr: Long)
+    private external fun prepareBenchmark(modelPtr: Long)
     private external fun resetBenchmark(modelPtr: Long)
     private external fun benchModel(modelPtr: Long, pp: Int, tg: Int, pl: Int, nr: Int): String
 }
