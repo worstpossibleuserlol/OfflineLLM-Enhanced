@@ -934,21 +934,29 @@ class ChatViewModel @Inject constructor(
 
     fun editAndRegenerate(messageId: String, editedText: String) {
         if (rejectNavigationDuringPreparation()) return
-        if (_uiState.value.isGenerating || sendRequestReserved.get()) {
-            _uiState.update { it.copy(errorMessage = "Wait for the current response to finish before editing and regenerating.") }
+        if (_uiState.value.isGenerating || !sendRequestReserved.compareAndSet(false, true)) {
+            _uiState.update {
+                it.copy(errorMessage = "Wait for the current response to finish before editing and regenerating.")
+            }
             return
         }
-        val conversation = _uiState.value.currentConversation ?: return
+        val conversation = _uiState.value.currentConversation ?: run {
+            sendRequestReserved.set(false)
+            return
+        }
         val cleanText = SecurityUtils.sanitizePrompt(editedText)
         if (cleanText.isBlank()) {
+            sendRequestReserved.set(false)
             _uiState.update { it.copy(errorMessage = "Edited message cannot be empty.") }
             return
         }
+
+        _uiState.update { it.copy(isPreparingMessage = true, errorMessage = null) }
         navigationJob?.cancel()
         navigationJob = viewModelScope.launch {
+            var readyToSend = false
             try {
-                // Unload waits for the current native generation to leave JNI before the
-                // conversation history is rebuilt. This avoids reusing a stale KV cache.
+                // Hold the request reservation while the native context is rebuilt.
                 inferenceEngine.stopGeneration()
                 modelManager.unloadModel()
                 val removed = chatRepository.removeMessagesFromUserTurn(messageId)
@@ -974,29 +982,29 @@ class ChatViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                if (!loadModelForConversation(conversation)) {
-                    _uiState.update { it.copy(errorMessage = it.errorMessage ?: "Model did not finish loading; edited message was not sent.") }
-                    return@launch
+                readyToSend = loadModelForConversation(conversation)
+                if (!readyToSend) {
+                    _uiState.update {
+                        it.copy(errorMessage = it.errorMessage ?: "Model did not finish loading; edited message was not sent.")
+                    }
                 }
-                sendMessage(cleanText)
-            } catch (e: Exception) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 _uiState.update {
-                    it.copy(isGenerating = false, partialResponse = "", errorMessage = "Could not regenerate edited message: " + (e.message ?: "unknown error"))
+                    it.copy(
+                        isGenerating = false,
+                        isPreparingMessage = false,
+                        partialResponse = "",
+                        errorMessage = "Could not regenerate edited message: " + (error.message ?: "unknown error")
+                    )
                 }
+            } finally {
+                sendRequestReserved.set(false)
+                _uiState.update { it.copy(isPreparingMessage = false, isStoppingGeneration = false) }
             }
-        }
-    }
 
-    fun regenerateAssistant(messageId: String) {
-        val conversation = _uiState.value.currentConversation ?: return
-        viewModelScope.launch {
-            val messages = chatRepository.getMessagesSync(conversation.id)
-            val userTurn = ChatMessageActionPolicy.userMessageForAssistant(messages, messageId)
-            if (userTurn == null) {
-                _uiState.update { it.copy(errorMessage = "No earlier user message was found for this response.") }
-                return@launch
-            }
-            editAndRegenerate(userTurn.id, userTurn.content)
+            if (readyToSend) sendMessage(cleanText)
         }
     }
 
