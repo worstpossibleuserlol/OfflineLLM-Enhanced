@@ -1712,8 +1712,8 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.dismissPendingModelOptimization() }) {
-                    Text("Use current settings")
+                TextButton(onClick = { viewModel.useGlobalSettingsForPendingModel() }) {
+                    Text("Use global settings")
                 }
             },
         )

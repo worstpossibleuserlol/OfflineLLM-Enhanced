@@ -1235,6 +1235,16 @@ class SettingsViewModel @Inject constructor(
         Toast.makeText(application, "${mode.label} profile saved for ${model.name}.", Toast.LENGTH_LONG).show()
     }
 
+    fun useGlobalSettingsForPendingModel() {
+        val model = _uiState.value.pendingModelOptimization ?: return
+        settingsRepository.clearModelPowerMode(ModelOptimizationPolicy.modelKey(model))
+        if (settingsRepository.activeModelId == model.id) {
+            settingsRepository.pendingChatModelRestore = true
+        }
+        dismissPendingModelOptimization()
+        Toast.makeText(application, "Global inference settings will be used for ${model.name}.", Toast.LENGTH_LONG).show()
+    }
+
     fun dismissPendingModelOptimization() {
         _uiState.update {
             it.copy(
