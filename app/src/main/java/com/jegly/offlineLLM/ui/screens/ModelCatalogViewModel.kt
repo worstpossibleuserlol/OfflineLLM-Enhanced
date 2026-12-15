@@ -7,6 +7,7 @@ import com.jegly.offlineLLM.ai.HubModel
 import com.jegly.offlineLLM.ai.HubModelFile
 import com.jegly.offlineLLM.ai.HuggingFaceModelCatalog
 import com.jegly.offlineLLM.ai.ModelDownloadQueueStore
+import com.jegly.offlineLLM.ai.ModelDownloadIdentityPolicy
 import com.jegly.offlineLLM.ai.ModelManager
 import com.jegly.offlineLLM.ai.ResumableHuggingFaceDownloader
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -52,15 +53,33 @@ class ModelCatalogViewModel @Inject constructor(
     val state: StateFlow<ModelCatalogUiState> = _state
     private var downloadJob: Job? = null
     private var searchJob: Job? = null
+    private var fileListingJob: Job? = null
+    private var fileListingRequestId: Long = 0L
+
+    private fun invalidateFileListing() {
+        fileListingRequestId++
+        fileListingJob?.cancel()
+        fileListingJob = null
+    }
 
     fun setQuery(value: String) {
         _state.update { it.copy(query = value.take(120)) }
     }
 
     fun search(query: String = _state.value.query) {
+        invalidateFileListing()
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            _state.update { it.copy(isSearching = true, error = null, status = null, selectedModel = null, files = emptyList()) }
+            _state.update {
+                it.copy(
+                    isSearching = true,
+                    isLoadingFiles = false,
+                    error = null,
+                    status = null,
+                    selectedModel = null,
+                    files = emptyList()
+                )
+            }
             try {
                 val results = withContext(Dispatchers.IO) { catalog.search(query) }
                 _state.update { it.copy(models = results, isSearching = false) }
@@ -74,20 +93,57 @@ class ModelCatalogViewModel @Inject constructor(
     }
 
     fun selectModel(model: HubModel) {
+        invalidateFileListing()
+        val requestId = fileListingRequestId
         if (model.gated) {
-            _state.update { it.copy(selectedModel = model, files = emptyList(), error = "This repository is gated. Sign-in and license acceptance are not supported in this public catalogue.") }
+            _state.update {
+                it.copy(
+                    selectedModel = model,
+                    files = emptyList(),
+                    isLoadingFiles = false,
+                    error = "This repository is gated. Sign-in and license acceptance are not supported in this public catalogue."
+                )
+            }
             return
         }
-        viewModelScope.launch {
-            _state.update { it.copy(selectedModel = model, files = emptyList(), isLoadingFiles = true, error = null, status = null) }
+        fileListingJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    selectedModel = model,
+                    files = emptyList(),
+                    isLoadingFiles = true,
+                    error = null,
+                    status = null
+                )
+            }
             try {
                 val files = withContext(Dispatchers.IO) { catalog.listGgufFiles(model) }
+                if (!ModelCatalogSelectionPolicy.shouldApplyFileResponse(
+                        requestId = requestId,
+                        activeRequestId = fileListingRequestId,
+                        selectedModelId = _state.value.selectedModel?.id,
+                        responseModelId = model.id
+                    )
+                ) return@launch
+
                 _state.update { it.copy(files = files, isLoadingFiles = false) }
-                if (files.isEmpty()) _state.update { it.copy(status = "This repository has no downloadable GGUF files.") }
+                if (files.isEmpty()) {
+                    _state.update { it.copy(status = "This repository has no downloadable GGUF files.") }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _state.update { it.copy(isLoadingFiles = false, error = e.message ?: "Could not read repository files.") }
+                if (ModelCatalogSelectionPolicy.shouldApplyFileResponse(
+                        requestId = requestId,
+                        activeRequestId = fileListingRequestId,
+                        selectedModelId = _state.value.selectedModel?.id,
+                        responseModelId = model.id
+                    )
+                ) {
+                    _state.update {
+                        it.copy(isLoadingFiles = false, error = e.message ?: "Could not read repository files.")
+                    }
+                }
             }
         }
     }
@@ -98,7 +154,7 @@ class ModelCatalogViewModel @Inject constructor(
             try {
                 queueMutex.withLock {
                     val current = _state.value.downloadQueue
-                    if (current.any { it == file }) {
+                    if (current.any { ModelDownloadIdentityPolicy.matches(it, file) }) {
                         _state.update { it.copy(status = "That model is already in the download queue.") }
                         return@withLock
                     }
@@ -121,11 +177,13 @@ class ModelCatalogViewModel @Inject constructor(
     }
 
     fun removeQueuedDownload(file: HubModelFile) {
-        if (_state.value.activeDownload == file) return
+        if (_state.value.activeDownload?.let { ModelDownloadIdentityPolicy.matches(it, file) } == true) return
         viewModelScope.launch {
             try {
                 queueMutex.withLock {
-                    val updated = _state.value.downloadQueue.filterNot { it == file }
+                    val updated = _state.value.downloadQueue.filterNot {
+                        ModelDownloadIdentityPolicy.matches(it, file)
+                    }
                     withContext(Dispatchers.IO) { queueStore.save(updated) }
                     _state.update { it.copy(downloadQueue = updated, status = "Removed ${file.filename} from the queue.") }
                 }
@@ -155,7 +213,9 @@ class ModelCatalogViewModel @Inject constructor(
 
                     queueMutex.withLock {
                         val current = _state.value.downloadQueue
-                        val updated = if (current.firstOrNull() == file) current.drop(1) else current.filterNot { it == file }
+                        val updated = current.filterNot {
+                            ModelDownloadIdentityPolicy.matches(it, file)
+                        }
                         withContext(Dispatchers.IO) { queueStore.save(updated) }
                         _state.update {
                             it.copy(

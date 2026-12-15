@@ -10,6 +10,24 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+/** Durable queue identity does not depend on optional size/hash metadata. */
+internal data class ModelDownloadIdentity(
+    val repositoryId: String,
+    val revision: String,
+    val filename: String,
+)
+
+internal object ModelDownloadIdentityPolicy {
+    fun identity(file: HubModelFile) = ModelDownloadIdentity(
+        repositoryId = file.repositoryId,
+        revision = file.revision,
+        filename = file.filename
+    )
+
+    fun matches(first: HubModelFile, second: HubModelFile): Boolean =
+        identity(first) == identity(second)
+}
+
 /**
  * Small, app-private queue for explicit Hugging Face downloads.
  *
@@ -77,7 +95,7 @@ class ModelDownloadQueueStore(private val file: File) {
     }
 
     private fun sanitize(items: List<HubModelFile>): List<HubModelFile> {
-        val seen = HashSet<String>()
+        val seen = HashSet<ModelDownloadIdentity>()
         val valid = ArrayList<HubModelFile>(items.size)
         for (item in items) {
             if (!HuggingFaceModelCatalog.isSafeRepositoryId(item.repositoryId)) continue
@@ -88,8 +106,7 @@ class ModelDownloadQueueStore(private val file: File) {
             ) continue
             if (item.sizeBytes != null && item.sizeBytes < 0L) continue
             if (item.sha256 != null && !item.sha256.matches(Regex("[a-fA-F0-9]{64}"))) continue
-            val key = item.repositoryId + "\n" + item.revision + "\n" + item.filename
-            if (!seen.add(key)) continue
+            if (!seen.add(ModelDownloadIdentityPolicy.identity(item))) continue
             valid += item
         }
         return valid

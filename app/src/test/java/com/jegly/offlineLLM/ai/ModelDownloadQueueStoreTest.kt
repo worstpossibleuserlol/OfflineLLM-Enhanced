@@ -2,7 +2,9 @@ package com.jegly.offlineLLM.ai
 
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelDownloadQueueStoreTest {
@@ -13,6 +15,32 @@ class ModelDownloadQueueStoreTest {
         sizeBytes = 1024L,
         sha256 = null
     )
+
+    @Test
+    fun queueIdentityIgnoresOptionalMetadataRefresh() {
+        val original = entry("model.gguf")
+        val refreshed = original.copy(
+            sizeBytes = 2048L,
+            sha256 = "a".repeat(64)
+        )
+        assertTrue(ModelDownloadIdentityPolicy.matches(original, refreshed))
+        assertFalse(ModelDownloadIdentityPolicy.matches(original, refreshed.copy(revision = "other-revision")))
+    }
+
+    @Test
+    fun queueRejectsSameModelIdentityEvenWhenMetadataDiffers() {
+        val directory = Files.createTempDirectory("download-queue-metadata-duplicate").toFile()
+        val queueFile = directory.resolve("queue.json")
+        try {
+            val original = entry("same.gguf")
+            val refreshed = original.copy(sizeBytes = 2048L, sha256 = "b".repeat(64))
+            assertThrows(IllegalArgumentException::class.java) {
+                ModelDownloadQueueStore(queueFile).save(listOf(original, refreshed))
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 
     @Test
     fun queueSurvivesStoreRecreationInOrder() {
