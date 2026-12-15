@@ -381,6 +381,8 @@ class ModelManager(
 
     fun requestBenchmarkStop() = inferenceEngine.requestBenchmarkStop()
 
+    fun prepareBenchmark() = inferenceEngine.prepareBenchmark()
+
     suspend fun resetBenchmark() = inferenceEngine.resetBenchmark()
 
     suspend fun runBenchmark(
