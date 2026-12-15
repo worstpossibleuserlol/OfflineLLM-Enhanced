@@ -372,7 +372,12 @@ fun SettingsScreen(
             HorizontalDivider()
 
             // === MODEL ===
-            SectionHeader("Model")
+            SectionHeader("Model library · ${uiState.models.size} saved")
+            Text(
+                "You can keep multiple GGUF models in your library and switch between them. Only one model is loaded into the inference runtime at a time to fit device memory.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -516,16 +521,38 @@ fun SettingsScreen(
             HorizontalDivider()
             SectionHeader("On-device benchmark")
             Text(
-                "Runs a short llama.cpp prompt/decode benchmark using the currently loaded model and selected backend. It does not switch CPU/GPU modes.",
+                "Runs a short llama.cpp prompt/decode benchmark using the currently loaded model and selected backend. Stop pauses at a safe decode boundary; Resume continues with the unfinished repetition. Reset clears the current result and saved partial progress.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(
-                onClick = { viewModel.runOnDeviceBenchmark() },
-                enabled = !uiState.isBenchmarkRunning && uiState.activeModel != null,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (uiState.isBenchmarkRunning) "Benchmark running…" else "Run device benchmark")
+                Button(
+                    onClick = {
+                        if (uiState.isBenchmarkRunning) viewModel.stopOnDeviceBenchmark()
+                        else viewModel.runOnDeviceBenchmark()
+                    },
+                    enabled = uiState.activeModel != null && !uiState.isBenchmarkStopping,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        when {
+                            uiState.isBenchmarkStopping -> "Stopping…"
+                            uiState.isBenchmarkRunning -> "Stop"
+                            uiState.isBenchmarkPaused -> "Resume"
+                            else -> "Run device benchmark"
+                        }
+                    )
+                }
+                TextButton(
+                    onClick = viewModel::resetOnDeviceBenchmark,
+                    enabled = !uiState.isBenchmarkStopping
+                ) {
+                    Text("Reset")
+                }
             }
             if (uiState.isBenchmarkRunning) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
