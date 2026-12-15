@@ -16,6 +16,7 @@ import com.jegly.offlineLLM.ui.screens.OnboardingScreen
 import com.jegly.offlineLLM.ui.screens.ModelCatalogScreen
 import com.jegly.offlineLLM.ui.screens.SpeechStudioScreen
 import com.jegly.offlineLLM.ui.screens.SettingsScreen
+import com.jegly.offlineLLM.ui.screens.SelfEvaluationTrainingScreen
 
 private const val SETTINGS_FADE_IN_DURATION_MS = 380
 private const val SETTINGS_FADE_OUT_DURATION_MS = 260
@@ -90,6 +91,7 @@ fun NavGraph(
                 onNavigateToHelp = { navController.navigate(Routes.Help.route) },
                 onNavigateToModelCatalog = { navController.navigate(Routes.ModelCatalog.route) },
                 onNavigateToSpeechStudio = { navController.navigate(Routes.SpeechStudio.route) },
+                onNavigateToSelfEvaluationTraining = { navController.navigate(Routes.SelfEvaluationTraining.route) },
             )
         }
 
@@ -107,6 +109,10 @@ fun NavGraph(
 
         composable(Routes.SpeechStudio.route) {
             SpeechStudioScreen(onNavigateBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.SelfEvaluationTraining.route) {
+            SelfEvaluationTrainingScreen(onNavigateBack = { navController.popBackStack() })
         }
     }
 }
