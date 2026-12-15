@@ -2,6 +2,7 @@ package com.jegly.offlineLLM.ui.screens
 
 import android.os.Build
 import com.jegly.offlineLLM.ai.LocalMemoryPolicy
+import com.jegly.offlineLLM.ai.ModelPowerMode
 
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -524,6 +525,7 @@ fun SettingsScreen(
                             )
                         }
                         Row {
+                            TextButton(onClick = { viewModel.optimizeModel(model) }) { Text("Optimize") }
                             if (model.id != uiState.activeModel?.id) {
                                 TextButton(onClick = { viewModel.selectModel(model.id) }) { Text("Use") }
                             }

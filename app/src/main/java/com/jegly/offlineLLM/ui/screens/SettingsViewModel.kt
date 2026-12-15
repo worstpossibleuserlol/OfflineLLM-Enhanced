@@ -1067,8 +1067,9 @@ class SettingsViewModel @Inject constructor(
     fun deleteModel(modelId: Long) {
         viewModelScope.launch {
             val wasActive = settingsRepository.activeModelId == modelId
+            val deletedModel = _uiState.value.models.firstOrNull { it.id == modelId }
             modelManager.deleteModel(modelId)
-            _uiState.value.models.firstOrNull { it.id == modelId }?.let { model ->
+            deletedModel?.let { model ->
                 settingsRepository.clearModelPowerMode(ModelOptimizationPolicy.modelKey(model))
             }
             // If the active file was actually deleted, keep the chat usable by
@@ -1155,17 +1156,7 @@ class SettingsViewModel @Inject constructor(
                         if (settingsRepository.activeModelId != previouslyActiveModelId) {
                             settingsRepository.pendingChatModelRestore = true
                         }
-                        val fit = withContext(Dispatchers.IO) {
-                            val report = DeviceRuntimeInspector.inspect(application, modelManager.getGpuDeviceInfo())
-                            ModelOptimizationPolicy.assess(model, report)
-                        }
-                        _uiState.update {
-                            it.copy(
-                                pendingModelOptimization = model,
-                                selectedModelPowerMode = ModelPowerMode.BALANCED,
-                                pendingOptimizationAssessment = fit,
-                            )
-                        }
+                        prepareModelOptimization(model)
                         Toast.makeText(
                             application,
                             "Model imported: ${model.name}. Choose its inference power profile.",
@@ -1178,6 +1169,43 @@ class SettingsViewModel @Inject constructor(
                 )
             } finally {
                 _uiState.update { it.copy(isImportingModel = false) }
+            }
+        }
+    }
+
+    private suspend fun prepareModelOptimization(model: ModelInfo) {
+        val fit = try {
+            withContext(Dispatchers.IO) {
+                val report = DeviceRuntimeInspector.inspect(application, modelManager.getGpuDeviceInfo())
+                ModelOptimizationPolicy.assess(model, report)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        val savedMode = savedModelPowerMode(model)
+        _uiState.update {
+            it.copy(
+                pendingModelOptimization = model,
+                selectedModelPowerMode = savedMode ?: ModelPowerMode.BALANCED,
+                pendingOptimizationAssessment = fit,
+            )
+        }
+    }
+
+    fun optimizeModel(model: ModelInfo) {
+        viewModelScope.launch {
+            try {
+                prepareModelOptimization(model)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(
+                    application,
+                    "Could not inspect device for model optimization: ${error.message ?: "unknown error"}",
+                    Toast.LENGTH_LONG,
+                ).show()
             }
         }
     }

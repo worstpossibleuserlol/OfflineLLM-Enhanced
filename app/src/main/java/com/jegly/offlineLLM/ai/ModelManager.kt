@@ -326,12 +326,20 @@ class ModelManager(
         val savedPowerMode = settingsRepository.getModelPowerMode(ModelOptimizationPolicy.modelKey(model))
             ?.let(ModelPowerMode::fromStorage)
         val modelTuning = savedPowerMode?.let { mode ->
-            val runtimeReport = DeviceRuntimeInspector.inspect(context, getGpuDeviceInfo())
-            ModelOptimizationPolicy.resolve(
-                model = model,
-                report = runtimeReport,
-                mode = mode,
-            )
+            runCatching {
+                val runtimeReport = DeviceRuntimeInspector.inspect(context, getGpuDeviceInfo())
+                ModelOptimizationPolicy.resolve(
+                    model = model,
+                    report = runtimeReport,
+                    mode = mode,
+                )
+            }.onFailure { error ->
+                android.util.Log.w(
+                    "ModelManager",
+                    "Could not resolve saved model power profile; using global inference settings.",
+                    error,
+                )
+            }.getOrNull()
         }
 
         val params = SmolLM.InferenceParams(
