@@ -30,6 +30,7 @@ public:
     void stopCompletion();
     std::string benchModel(int pp, int tg, int pl, int nr);
     void requestBenchmarkStop() noexcept;
+    void prepareBenchmark() noexcept;
     void resetBenchmark() noexcept;
     ~LLMInference();
 
