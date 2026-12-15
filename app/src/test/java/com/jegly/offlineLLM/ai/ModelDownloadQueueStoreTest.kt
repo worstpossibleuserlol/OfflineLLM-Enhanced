@@ -43,14 +43,14 @@ class ModelDownloadQueueStoreTest {
     }
 
     @Test
-    fun queueHasExplicitTwentyItemLimit() {
-        val directory = Files.createTempDirectory("download-queue-limit").toFile()
+    fun queueAcceptsMoreThanTwentyDistinctModels() {
+        val directory = Files.createTempDirectory("download-queue-unbounded").toFile()
         val queueFile = directory.resolve("queue.json")
         try {
             val entries = (0 until 21).map { entry("model-$it.gguf") }
-            assertThrows(IllegalArgumentException::class.java) {
-                ModelDownloadQueueStore(queueFile).save(entries)
-            }
+            val store = ModelDownloadQueueStore(queueFile)
+            store.save(entries)
+            assertEquals(entries, store.load())
         } finally {
             directory.deleteRecursively()
         }
