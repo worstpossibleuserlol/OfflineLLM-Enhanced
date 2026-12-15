@@ -9,6 +9,7 @@
 #include <sstream>
 #include <cmath>
 #include <algorithm>
+#include <stdexcept>
 
 #define TAG "[offlineLLM-Cpp]"
 #define LOGi(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -696,6 +697,10 @@ void LLMInference::resetBenchmark() noexcept {
 
 std::string
 LLMInference::benchModel(int pp, int tg, int pl, int nr) {
+    if (!_ctx || !_model) {
+        throw std::runtime_error("Load a model before running the benchmark.");
+    }
+
     if (!_benchmarkSession.active ||
         _benchmarkSession.pp != pp ||
         _benchmarkSession.tg != tg ||
@@ -709,10 +714,9 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
         _benchmarkSession.nr = nr;
     }
 
-    // A resumed benchmark continues with the first unfinished repetition.
-    // If stop lands during a repetition, that repetition is discarded and
-    // retried from its beginning; completed repetitions remain accumulated.
-    g_batch = llama_batch_init(pp, 0, pl);
+    // Keep prompt batches small enough to check Stop frequently on mobile GPUs.
+    constexpr int kPromptChunkTokens = 16;
+    g_batch = llama_batch_init(std::min(pp, kPromptChunkTokens), 0, pl);
     auto cleanupBatch = [this]() {
         if (g_batch.token != nullptr) {
             llama_batch_free(g_batch);
@@ -720,64 +724,82 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
         }
     };
 
-    while (_benchmarkSession.completed < nr) {
-        if (_benchmarkStopRequested.load(std::memory_order_acquire)) {
-            llama_memory_clear(llama_get_memory(this->_ctx), false);
-            _prevLen = 0;
-            cleanupBatch();
-            return "__BENCHMARK_PAUSED__";
-        }
-
-        batchClear(g_batch);
-        for (int i = 0; i < pp; i++) {
-            batchAdd(g_batch, 1, i, { 0 }, false);
-        }
-        g_batch.logits[g_batch.n_tokens - 1] = true;
-        llama_memory_clear(llama_get_memory(this->_ctx), false);
-
-        const auto t_pp_start = ggml_time_us();
-        if (llama_decode(this->_ctx, g_batch) != 0) {
-            LOGe("llama_decode() failed during prompt processing");
-        }
-        const auto t_pp_end = ggml_time_us();
-
-        llama_memory_clear(llama_get_memory(this->_ctx), false);
-        const auto t_tg_start = ggml_time_us();
-        bool interrupted = false;
-        for (int i = 0; i < tg; i++) {
+    try {
+        while (_benchmarkSession.completed < nr) {
             if (_benchmarkStopRequested.load(std::memory_order_acquire)) {
-                interrupted = true;
-                break;
+                llama_memory_clear(llama_get_memory(this->_ctx), false);
+                _prevLen = 0;
+                cleanupBatch();
+                return "__BENCHMARK_PAUSED__";
             }
-            batchClear(g_batch);
-            for (int j = 0; j < pl; j++) {
-                batchAdd(g_batch, 0, i, { j }, true);
-            }
-            if (llama_decode(this->_ctx, g_batch) != 0) {
-                LOGe("llama_decode() failed during text generation");
-            }
-        }
-        const auto t_tg_end = ggml_time_us();
 
-        if (interrupted || _benchmarkStopRequested.load(std::memory_order_acquire)) {
             llama_memory_clear(llama_get_memory(this->_ctx), false);
-            _prevLen = 0;
-            cleanupBatch();
-            return "__BENCHMARK_PAUSED__";
-        }
+            const auto t_pp_start = ggml_time_us();
+            for (int promptStart = 0; promptStart < pp; promptStart += kPromptChunkTokens) {
+                if (_benchmarkStopRequested.load(std::memory_order_acquire)) {
+                    llama_memory_clear(llama_get_memory(this->_ctx), false);
+                    _prevLen = 0;
+                    cleanupBatch();
+                    return "__BENCHMARK_PAUSED__";
+                }
 
-        llama_memory_clear(llama_get_memory(this->_ctx), false);
-        const auto t_pp = double(t_pp_end - t_pp_start) / 1000000.0;
-        const auto t_tg = double(t_tg_end - t_tg_start) / 1000000.0;
-        if (t_pp > 0.0 && t_tg > 0.0) {
-            const auto speed_pp = double(pp) / t_pp;
-            const auto speed_tg = double(pl * tg) / t_tg;
-            _benchmarkSession.ppAvg += speed_pp;
-            _benchmarkSession.tgAvg += speed_tg;
-            _benchmarkSession.ppSquares += speed_pp * speed_pp;
-            _benchmarkSession.tgSquares += speed_tg * speed_tg;
-            _benchmarkSession.completed++;
+                const int promptEnd = std::min(pp, promptStart + kPromptChunkTokens);
+                batchClear(g_batch);
+                for (int i = promptStart; i < promptEnd; i++) {
+                    batchAdd(g_batch, 1, i, { 0 }, false);
+                }
+                if (promptEnd == pp && g_batch.n_tokens > 0) {
+                    g_batch.logits[g_batch.n_tokens - 1] = true;
+                }
+                if (llama_decode(this->_ctx, g_batch) != 0) {
+                    throw std::runtime_error("llama_decode() failed during benchmark prompt processing.");
+                }
+            }
+            const auto t_pp_end = ggml_time_us();
+
+            llama_memory_clear(llama_get_memory(this->_ctx), false);
+            const auto t_tg_start = ggml_time_us();
+            bool interrupted = false;
+            for (int i = 0; i < tg; i++) {
+                if (_benchmarkStopRequested.load(std::memory_order_acquire)) {
+                    interrupted = true;
+                    break;
+                }
+                batchClear(g_batch);
+                for (int j = 0; j < pl; j++) {
+                    batchAdd(g_batch, 0, i, { j }, true);
+                }
+                if (llama_decode(this->_ctx, g_batch) != 0) {
+                    throw std::runtime_error("llama_decode() failed during benchmark generation processing.");
+                }
+            }
+            const auto t_tg_end = ggml_time_us();
+
+            if (interrupted || _benchmarkStopRequested.load(std::memory_order_acquire)) {
+                llama_memory_clear(llama_get_memory(this->_ctx), false);
+                _prevLen = 0;
+                cleanupBatch();
+                return "__BENCHMARK_PAUSED__";
+            }
+
+            llama_memory_clear(llama_get_memory(this->_ctx), false);
+            const auto t_pp = double(t_pp_end - t_pp_start) / 1000000.0;
+            const auto t_tg = double(t_tg_end - t_tg_start) / 1000000.0;
+            if (t_pp > 0.0 && t_tg > 0.0) {
+                const auto speed_pp = double(pp) / t_pp;
+                const auto speed_tg = double(pl * tg) / t_tg;
+                _benchmarkSession.ppAvg += speed_pp;
+                _benchmarkSession.tgAvg += speed_tg;
+                _benchmarkSession.ppSquares += speed_pp * speed_pp;
+                _benchmarkSession.tgSquares += speed_tg * speed_tg;
+                _benchmarkSession.completed++;
+            }
         }
+    } catch (...) {
+        cleanupBatch();
+        llama_memory_clear(llama_get_memory(this->_ctx), false);
+        _prevLen = 0;
+        throw;
     }
 
     cleanupBatch();

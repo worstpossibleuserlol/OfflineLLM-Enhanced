@@ -109,37 +109,8 @@ class ChatViewModel @Inject constructor(
             }
         }
 
-        // Poll settings so the accessibility marking + context bar max can toggle without restarting the Activity.
-        viewModelScope.launch {
-            while (true) {
-                _uiState.update {
-                    it.copy(
-                        sensitiveDataAccessibilityEnabled = settingsRepository.sensitiveDataAccessibilityEnabled,
-                        contextMax = settingsRepository.contextSize,
-                    )
-                }
-                delay(500)
-            }
-        }
-
-        // Watch context size — reload model when user changes it in Settings.
-        viewModelScope.launch {
-            var lastContextSize = settingsRepository.contextSize
-            while (true) {
-                delay(1000)
-                val current = settingsRepository.contextSize
-                if (current != lastContextSize) {
-                    lastContextSize = current
-                    val conv = _uiState.value.currentConversation
-                    val ready = _uiState.value.modelState is ModelManager.ModelState.Ready
-                    if (conv != null && ready && !_uiState.value.isGenerating) {
-                        modelManager.unloadModel()
-            _uiState.update { it.copy(contextUsed = 0) }
-                        loadModelForConversation(conv)
-                    }
-                }
-            }
-        }
+        // Settings are refreshed on chat resume rather than polled continuously.
+        // This avoids waking the ViewModel and recomposing the chat every 0.5–1 s.
     }
 
     private fun setupCollectors() {
@@ -220,8 +191,26 @@ class ChatViewModel @Inject constructor(
      * SET Studio temporarily swaps the singleton native model context. Rebuild the
      * chat context from its saved conversation when the chat destination resumes.
      */
-    fun restoreAfterExternalStudio() {
-        if (!initialized || !settingsRepository.pendingChatModelRestore) return
+    fun onChatResumed() {
+        val before = _uiState.value
+        val newContextSize = settingsRepository.contextSize
+        val contextSizeChanged = before.contextMax != newContextSize
+        val modelSelectionChanged = settingsRepository.pendingChatModelRestore
+
+        _uiState.update {
+            it.copy(
+                sensitiveDataAccessibilityEnabled = settingsRepository.sensitiveDataAccessibilityEnabled,
+                contextMax = newContextSize
+            )
+        }
+
+        if (!initialized) return
+        // A context-size change during initial loading is already picked up by
+        // loadModelForConversation; only reload here when a loaded model needs it.
+        val shouldReload = modelSelectionChanged ||
+            (contextSizeChanged && before.modelState is ModelManager.ModelState.Ready)
+        if (!shouldReload) return
+
         settingsRepository.pendingChatModelRestore = false
         val modelId = settingsRepository.activeModelId
         if (modelId <= 0L) return
@@ -237,7 +226,9 @@ class ChatViewModel @Inject constructor(
             _uiState.update { it.copy(contextUsed = 0, errorMessage = null) }
             val restored = loadModelForConversation(conversation)
             if (!restored) {
-                _uiState.update { it.copy(errorMessage = "SET Studio finished, but the previous chat model could not be restored. Reload it from Settings.") }
+                _uiState.update {
+                    it.copy(errorMessage = "The selected chat model could not be loaded. Check the GGUF file and available memory, then choose a model in Settings.")
+                }
             }
         }
     }

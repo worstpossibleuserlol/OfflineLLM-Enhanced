@@ -61,6 +61,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -99,7 +102,7 @@ fun ChatScreen(
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.restoreAfterExternalStudio()
+                viewModel.onChatResumed()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -194,9 +197,18 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(scrollTargetIndex, uiState.partialResponse, uiState.isGenerating, autoScrollEnabled) {
-        if (autoScrollEnabled && scrollTargetIndex >= 0) {
-            listState.scrollToItem(scrollTargetIndex)
+    LaunchedEffect(scrollTargetIndex, uiState.isGenerating, autoScrollEnabled) {
+        if (!autoScrollEnabled || scrollTargetIndex < 0) return@LaunchedEffect
+
+        listState.scrollToItem(scrollTargetIndex)
+        if (uiState.isGenerating) {
+            // Streaming text changes frequently. Reposition only after a meaningful
+            // amount of new text instead of forcing a layout/scroll for every token batch.
+            snapshotFlow { uiState.partialResponse.length / 384 }
+                .distinctUntilChanged()
+                .collect {
+                    if (autoScrollEnabled) listState.scrollToItem(scrollTargetIndex)
+                }
         }
     }
 

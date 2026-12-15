@@ -480,6 +480,15 @@ fun SettingsScreen(
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
 
+            Text(
+                "Stored models · ${uiState.models.size}",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                "Imported GGUF files stay in this library until you delete them. You can keep multiple models and switch between them; only one model is loaded into memory at a time.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             uiState.models.forEach { model ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -540,7 +549,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         when {
-                            uiState.isBenchmarkStopping -> "Stopping…"
+                            uiState.isBenchmarkStopping -> "Resume"
                             uiState.isBenchmarkRunning -> "Stop"
                             uiState.isBenchmarkPaused -> "Resume"
                             else -> "Run device benchmark"
@@ -548,8 +557,7 @@ fun SettingsScreen(
                     )
                 }
                 TextButton(
-                    onClick = viewModel::resetOnDeviceBenchmark,
-                    enabled = !uiState.isBenchmarkStopping
+                    onClick = viewModel::resetOnDeviceBenchmark
                 ) {
                     Text("Reset")
                 }

@@ -328,7 +328,10 @@ class ModelManager(
             repeatPenalty = settingsRepository.repeatPenalty,
             contextSize = settingsRepository.contextSize.toLong(),
             numThreads = settingsRepository.numThreads,
-            numThreadsBatch = Runtime.getRuntime().availableProcessors(),
+            numThreadsBatch = settingsRepository.numThreads.coerceIn(
+                1,
+                Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+            ),
             nGpuLayers = if (settingsRepository.useGpu) settingsRepository.gpuLayers else 0,
             useMmap = settingsRepository.useMmap,
             useMlock = settingsRepository.useMlock,

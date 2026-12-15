@@ -41,6 +41,22 @@ class ModelImportPolicyTest {
         assertEquals("first", first.readText())
     }
 
+    @Test
+    fun repeatedImportsWithTheSameDisplayNameKeepEveryEarlierModel() {
+        val directory = temporaryFolder.newFolder("model-library")
+        val names = (1..24).map { index ->
+            val destination = ModelImportPolicy.nextAvailableFile(directory, "same-model.gguf")
+            destination.writeText("model-$index")
+            destination.name
+        }
+
+        assertEquals("same-model.gguf", names.first())
+        assertEquals("same-model_24.gguf", names.last())
+        assertEquals(24, directory.listFiles()!!.count { it.extension == "gguf" })
+        assertEquals("model-1", File(directory, "same-model.gguf").readText())
+        assertEquals("model-24", File(directory, "same-model_24.gguf").readText())
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun refusesUnsanitizedDestinationName() {
         ModelImportPolicy.nextAvailableFile(temporaryFolder.root, "../outside.gguf")

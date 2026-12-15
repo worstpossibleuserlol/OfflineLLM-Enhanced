@@ -402,6 +402,12 @@ class SettingsViewModel @Inject constructor(
                 val updatedHistory = withContext(Dispatchers.IO) {
                     benchmarkHistoryStore.append(record)
                 }
+                // Reset can be requested while the completed report is being saved.
+                // Re-check before publishing the result so the latest user action wins.
+                if (benchmarkResetRequested) {
+                    finishBenchmarkReset()
+                    return@launch
+                }
                 _uiState.update {
                     it.copy(
                         isBenchmarkRunning = false,
@@ -1021,15 +1027,28 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun selectModel(modelId: Long) {
-        settingsRepository.activeModelId = modelId
-        _uiState.update { state ->
-            state.copy(activeModel = state.models.find { it.id == modelId })
+        val selected = _uiState.value.models.firstOrNull { it.id == modelId } ?: return
+        if (settingsRepository.activeModelId != modelId) {
+            settingsRepository.activeModelId = modelId
+            // ChatScreen reloads the selected GGUF when Settings is popped.
+            settingsRepository.pendingChatModelRestore = true
         }
+        _uiState.update { it.copy(activeModel = selected) }
     }
 
     fun deleteModel(modelId: Long) {
         viewModelScope.launch {
+            val wasActive = settingsRepository.activeModelId == modelId
             modelManager.deleteModel(modelId)
+            // If the active file was actually deleted, keep the chat usable by
+            // selecting another stored model. The model library itself is retained.
+            if (wasActive && settingsRepository.activeModelId != modelId) {
+                val remaining = modelManager.getAvailableModels()
+                val fallback = remaining.firstOrNull()
+                settingsRepository.activeModelId = fallback?.id ?: -1L
+                settingsRepository.pendingChatModelRestore = fallback != null
+                _uiState.update { it.copy(activeModel = fallback) }
+            }
         }
     }
 
@@ -1094,17 +1113,30 @@ class SettingsViewModel @Inject constructor(
 
     fun importModel(uri: Uri) {
         viewModelScope.launch {
+            val previouslyActiveModelId = settingsRepository.activeModelId
             _uiState.update { it.copy(isImportingModel = true) }
-            val result = modelManager.importModel(uri)
-            _uiState.update { it.copy(isImportingModel = false) }
-            result.fold(
-                onSuccess = { model ->
-                    Toast.makeText(application, "Model imported: ${model.name}", Toast.LENGTH_SHORT).show()
-                },
-                onFailure = { e ->
-                    Toast.makeText(application, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            )
+            try {
+                val result = modelManager.importModel(uri)
+                result.fold(
+                    onSuccess = { model ->
+                        // The first imported model becomes active in ModelManager.
+                        // Tell the chat destination to create its native context on return.
+                        if (settingsRepository.activeModelId != previouslyActiveModelId) {
+                            settingsRepository.pendingChatModelRestore = true
+                        }
+                        Toast.makeText(
+                            application,
+                            "Model imported: ${model.name}. Existing models remain saved.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    onFailure = { e ->
+                        Toast.makeText(application, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                )
+            } finally {
+                _uiState.update { it.copy(isImportingModel = false) }
+            }
         }
     }
 

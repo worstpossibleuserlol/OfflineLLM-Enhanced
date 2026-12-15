@@ -178,6 +178,7 @@ class InferenceEngine {
                     val fullResponse = StringBuilder()
                     var stopRequested = false
                     var tokensSinceLastEmit = 0
+                    var lastUiEmitNanos = 0L
 
                     val (duration, finalSpeed, contextLengthUsed) = nativeMutex.withLock {
                         instance.setGrammar(grammar)
@@ -194,11 +195,15 @@ class InferenceEngine {
                                     return@collect
                                 }
 
-                                // Batch UI updates every 3 tokens to reduce Main thread dispatches
-                                // and Compose recompositions without visible latency
+                                // Cap streaming UI work at roughly 20 updates/second.
+                                // The complete text is still accumulated for the final message.
                                 tokensSinceLastEmit++
-                                if (tokensSinceLastEmit >= 3) {
+                                val nowNanos = System.nanoTime()
+                                if (tokensSinceLastEmit >= 3 &&
+                                    (lastUiEmitNanos == 0L || nowNanos - lastUiEmitNanos >= 50_000_000L)
+                                ) {
                                     tokensSinceLastEmit = 0
+                                    lastUiEmitNanos = nowNanos
                                     val displayResponse = cleanModelOutput(fullResponse.toString(), isFinal = false)
                                     val speed = instance.getResponseGenerationSpeed()
                                     withContext(Dispatchers.Main) {

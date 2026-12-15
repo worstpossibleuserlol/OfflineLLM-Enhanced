@@ -78,10 +78,11 @@ class MainActivity : FragmentActivity() {
 
             // Poll for theme changes when returning from Settings
             androidx.compose.runtime.LaunchedEffect(Unit) {
+                var lastScreenshotProtection = settingsRepository.screenshotProtectionEnabled
                 kotlinx.coroutines.flow.flow {
                     while (true) {
                         emit(settingsRepository.themeMode)
-                        kotlinx.coroutines.delay(500)
+                        kotlinx.coroutines.delay(1000)
                     }
                 }.collect { _ ->
                     try {
@@ -122,8 +123,12 @@ class MainActivity : FragmentActivity() {
                             fontScaleState.value = newFontScale
                         }
 
-                        // Keep security flags in sync with settings toggles.
-                        applyWindowSecurityToggles()
+                        // Apply window security only when the setting actually changes.
+                        val screenshotProtection = settingsRepository.screenshotProtectionEnabled
+                        if (screenshotProtection != lastScreenshotProtection) {
+                            applyWindowSecurityToggles()
+                            lastScreenshotProtection = screenshotProtection
+                        }
 
                         authRequired = settingsRepository.biometricLock
                         if (!authRequired) {
