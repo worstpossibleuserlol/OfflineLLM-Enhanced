@@ -1,5 +1,6 @@
 package com.jegly.offlineLLM.ui.screens
 
+import android.os.Build
 import com.jegly.offlineLLM.ai.LocalMemoryPolicy
 
 import androidx.compose.material3.ExposedDropdownMenu
@@ -101,6 +102,8 @@ import com.jegly.offlineLLM.utils.DeviceRuntimeReport
 import com.jegly.offlineLLM.utils.GenerationHistory
 import com.jegly.offlineLLM.utils.GenerationSample
 import com.jegly.offlineLLM.utils.CrashReportStore
+import com.jegly.offlineLLM.utils.UiFramePacingMonitor
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -116,6 +119,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val framePacing by UiFramePacingMonitor.snapshot.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     var runtimeReport by remember { mutableStateOf<DeviceRuntimeReport?>(null) }
@@ -671,6 +675,29 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("60 FPS UI target", style = MaterialTheme.typography.titleSmall)
+                    val pacingStatus = when {
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> "Frame pacing measurement requires Android 8.0 or newer."
+                        framePacing.sampleCount < 30 -> "Collecting active frame samples (${framePacing.sampleCount}/30)."
+                        framePacing.meets60FpsTarget == true -> "60 FPS target met during recent UI rendering."
+                        else -> "Recent UI rendering is below the 60 FPS target."
+                    }
+                    Text(pacingStatus, style = MaterialTheme.typography.bodyMedium)
+                    Text("Estimated cadence: ${framePacing.estimatedFps?.let { "$it FPS" } ?: "Not measured"}")
+                    Text("Intervals within 16.7 ms: ${framePacing.frameBudgetCompliancePercent?.let { "$it%" } ?: "—"}")
+                    Text("95th-percentile interval: ${framePacing.p95FrameIntervalMs?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—"}")
+                    Text(
+                        "Measured from active UI frame timestamps; idle gaps are ignored. This does not cap or lower your display refresh rate and does not measure model token speed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             // === PERFORMANCE ===
             SectionHeader("Performance")
             Row(

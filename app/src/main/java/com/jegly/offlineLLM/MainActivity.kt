@@ -1,6 +1,11 @@
 package com.jegly.offlineLLM
 
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.FrameMetrics
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +30,7 @@ import com.jegly.offlineLLM.ui.theme.OfflineLLMTheme
 import com.jegly.offlineLLM.ui.theme.ThemeMode
 import com.jegly.offlineLLM.utils.BiometricHelper
 import com.jegly.offlineLLM.utils.SignatureVerifier
+import com.jegly.offlineLLM.utils.UiFramePacingMonitor
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -36,6 +42,14 @@ class MainActivity : FragmentActivity() {
 
     private var isAuthenticated by mutableStateOf(false)
     private var authRequired by mutableStateOf(false)
+
+    private var frameMetricsThread: HandlerThread? = null
+    private var frameMetricsHandler: Handler? = null
+    private val frameMetricsListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        UiFramePacingMonitor.recordFrame(
+            metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -185,6 +199,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        startFramePacingCollection()
         authRequired = settingsRepository.biometricLock
         applyWindowSecurityToggles()
 
@@ -196,6 +211,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onPause() {
+        stopFramePacingCollection()
         super.onPause()
         val shouldAutoLock =
             settingsRepository.biometricLock && settingsRepository.autoLockOnBackgroundEnabled
@@ -204,6 +220,30 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        stopFramePacingCollection()
+        super.onDestroy()
+    }
+
+    private fun startFramePacingCollection() {
+        // INTENDED_VSYNC_TIMESTAMP is available from API 26. Do not change the
+        // user's display refresh setting; this only observes active UI frames.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || frameMetricsHandler != null) return
+        val thread = HandlerThread("offline-llm-frame-metrics").apply { start() }
+        val handler = Handler(thread.looper)
+        window.addOnFrameMetricsAvailableListener(frameMetricsListener, handler)
+        frameMetricsThread = thread
+        frameMetricsHandler = handler
+    }
+
+    private fun stopFramePacingCollection() {
+        if (frameMetricsHandler != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            window.removeOnFrameMetricsAvailableListener(frameMetricsListener)
+        }
+        frameMetricsHandler = null
+        frameMetricsThread?.quitSafely()
+        frameMetricsThread = null
+    }
     private fun authenticateWithBiometric() {
         val helper = BiometricHelper(this)
 

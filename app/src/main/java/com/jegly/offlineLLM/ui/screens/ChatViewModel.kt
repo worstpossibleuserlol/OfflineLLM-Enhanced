@@ -1057,6 +1057,30 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Replays the user turn that produced an assistant message without changing its prompt. */
+    fun regenerateAssistant(messageId: String) {
+        if (rejectNavigationDuringPreparation()) return
+        val conversation = _uiState.value.currentConversation ?: return
+        viewModelScope.launch {
+            try {
+                val history = chatRepository.getMessagesSync(conversation.id)
+                val userMessage = ChatMessageActionPolicy.userMessageForAssistant(history, messageId)
+                if (userMessage == null) {
+                    _uiState.update { it.copy(errorMessage = "Could not find the user turn for this assistant response.") }
+                    return@launch
+                }
+                // Reuse the same history-safe path as editing: load replacement context first,
+                // then truncate the old turn and send the original user text.
+                if (_uiState.value.currentConversation?.id == conversation.id) {
+                    editAndRegenerate(userMessage.id, userMessage.content)
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = "Could not regenerate response: " + (error.message ?: "unknown error"))
+                }
+            }
+        }
+    }
     fun branchFromMessage(messageId: String) {
         if (rejectNavigationDuringPreparation()) return
         if (_uiState.value.isGenerating || sendRequestReserved.get()) {
