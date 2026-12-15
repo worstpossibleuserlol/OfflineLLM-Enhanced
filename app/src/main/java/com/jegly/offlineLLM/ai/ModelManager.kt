@@ -379,6 +379,10 @@ class ModelManager(
         return inferenceEngine.getBackendInfo()
     }
 
+    fun requestBenchmarkStop() = inferenceEngine.requestBenchmarkStop()
+
+    suspend fun resetBenchmark() = inferenceEngine.resetBenchmark()
+
     suspend fun runBenchmark(
         promptTokens: Int = 128,
         generationTokens: Int = 32,
