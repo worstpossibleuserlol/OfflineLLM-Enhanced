@@ -22,7 +22,7 @@ interface ModelDao {
     @Query("SELECT * FROM models WHERE path = :path LIMIT 1")
     suspend fun getModelByPath(path: String): ModelInfo?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(model: ModelInfo): Long
 
     @Query("DELETE FROM models WHERE id = :id")
