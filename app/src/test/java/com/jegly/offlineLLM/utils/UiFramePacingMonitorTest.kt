@@ -13,8 +13,8 @@ class UiFramePacingMonitorTest {
             List(60) { FramePacingStatsPolicy.TARGET_FRAME_INTERVAL_NANOS }
         )
 
-        assertEquals(60, result.estimatedFps)
-        assertEquals(100, result.frameBudgetCompliancePercent)
+        assertEquals(60, result.estimatedFps ?: -1)
+        assertEquals(100, result.frameBudgetCompliancePercent ?: -1)
         assertEquals(true, result.meets60FpsTarget)
     }
 
@@ -22,7 +22,7 @@ class UiFramePacingMonitorTest {
     fun fasterOneHundredTwentyHertzIntervalsAlsoMeetSixtyFpsTarget() {
         val result = FramePacingStatsPolicy.summarize(List(60) { 8_333_333L })
 
-        assertEquals(120, result.estimatedFps)
+        assertEquals(120, result.estimatedFps ?: -1)
         assertEquals(100, result.frameBudgetCompliancePercent)
         assertTrue(result.meets60FpsTarget == true)
     }
@@ -31,8 +31,8 @@ class UiFramePacingMonitorTest {
     fun thirtyFpsIntervalsFailSixtyFpsTarget() {
         val result = FramePacingStatsPolicy.summarize(List(60) { 33_333_333L })
 
-        assertEquals(30, result.estimatedFps)
-        assertEquals(0, result.frameBudgetCompliancePercent)
+        assertEquals(30, result.estimatedFps ?: -1)
+        assertEquals(0, result.frameBudgetCompliancePercent ?: -1)
         assertFalse(result.meets60FpsTarget == true)
     }
 

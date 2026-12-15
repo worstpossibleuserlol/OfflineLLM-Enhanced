@@ -675,6 +675,8 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
+            // === PERFORMANCE ===
+            SectionHeader("Performance")
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -698,8 +700,6 @@ fun SettingsScreen(
                     )
                 }
             }
-            // === PERFORMANCE ===
-            SectionHeader("Performance")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

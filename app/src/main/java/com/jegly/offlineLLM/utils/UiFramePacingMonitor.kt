@@ -66,6 +66,14 @@ internal object UiFramePacingMonitor {
     private var acceptedIntervalCount = 0
 
     @Synchronized
+    fun resetSession() {
+        intervals.clear()
+        previousIntendedVsyncNanos = 0L
+        acceptedIntervalCount = 0
+        mutableSnapshot.value = FramePacingSnapshot()
+    }
+
+    @Synchronized
     fun recordFrame(intendedVsyncNanos: Long) {
         if (intendedVsyncNanos <= 0L) return
 

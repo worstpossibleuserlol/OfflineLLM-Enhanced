@@ -1074,6 +1074,8 @@ class ChatViewModel @Inject constructor(
                 if (_uiState.value.currentConversation?.id == conversation.id) {
                     editAndRegenerate(userMessage.id, userMessage.content)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 _uiState.update {
                     it.copy(errorMessage = "Could not regenerate response: " + (error.message ?: "unknown error"))
@@ -1081,6 +1083,7 @@ class ChatViewModel @Inject constructor(
             }
         }
     }
+
     fun branchFromMessage(messageId: String) {
         if (rejectNavigationDuringPreparation()) return
         if (_uiState.value.isGenerating || sendRequestReserved.get()) {

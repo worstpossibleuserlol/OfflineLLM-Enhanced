@@ -229,6 +229,7 @@ class MainActivity : FragmentActivity() {
         // INTENDED_VSYNC_TIMESTAMP is available from API 26. Do not change the
         // user's display refresh setting; this only observes active UI frames.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || frameMetricsHandler != null) return
+        UiFramePacingMonitor.resetSession()
         val thread = HandlerThread("offline-llm-frame-metrics").apply { start() }
         val handler = Handler(thread.looper)
         window.addOnFrameMetricsAvailableListener(frameMetricsListener, handler)
