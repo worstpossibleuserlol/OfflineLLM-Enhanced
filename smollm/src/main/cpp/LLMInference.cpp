@@ -802,9 +802,9 @@ LLMInference::benchModel(int pp, int tg, int pl, int nr) {
 
     std::stringstream result;
     result << std::setprecision(3);
-    result << "Model: " << model_desc << " | " << model_size << " GiB | " << model_n_params << "B params\\n";
-    result << "PP " << pp << ": " << pp_avg << " +/- " << pp_std << " t/s\\n";
-    result << "TG " << tg << ": " << tg_avg << " +/- " << tg_std << " t/s\\n";
+    result << "Model: " << model_desc << " | " << model_size << " GiB | " << model_n_params << "B params\n";
+    result << "PP " << pp << ": " << pp_avg << " +/- " << pp_std << " t/s\n";
+    result << "TG " << tg << ": " << tg_avg << " +/- " << tg_std << " t/s\n";
     _benchmarkSession = {};
     return result.str();
 }
