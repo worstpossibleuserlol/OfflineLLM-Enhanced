@@ -111,6 +111,7 @@ class ChatViewModel @Inject constructor(
     )
     private var navigationJob: kotlinx.coroutines.Job? = null
     private var messageSearchJob: kotlinx.coroutines.Job? = null
+    private var speakingRequestToken = 0L
     @Volatile private var initialized = false
 
     init {
@@ -938,15 +939,20 @@ class ChatViewModel @Inject constructor(
     }
 
     fun speakMessage(messageId: String, text: String) {
+        val requestToken = ++speakingRequestToken
         _uiState.update { it.copy(speakingMessageId = messageId) }
         ttsHelper.setSpeechRate(settingsRepository.ttsSpeechRate)
         ttsHelper.setPitch(settingsRepository.ttsPitch)
         ttsHelper.speak(text) {
-            _uiState.update { it.copy(speakingMessageId = null) }
+            // A replaced utterance must not clear the UI state of newer speech.
+            if (requestToken == speakingRequestToken) {
+                _uiState.update { it.copy(speakingMessageId = null) }
+            }
         }
     }
 
     fun stopSpeaking() {
+        speakingRequestToken++
         ttsHelper.stop()
         _uiState.update { it.copy(speakingMessageId = null) }
     }

@@ -8,13 +8,15 @@ import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class TtsHelper(private val context: Context) {
 
     private var tts: TextToSpeech? = null
     private var isReady = false
-    private var onDoneCallback: (() -> Unit)? = null
     private val handler = Handler(Looper.getMainLooper())
+    private val completionCallbacks = ConcurrentHashMap<String, () -> Unit>()
+    private val timeoutCallbacks = ConcurrentHashMap<String, Runnable>()
 
     init {
         tts = TextToSpeech(context) { status ->
@@ -29,12 +31,22 @@ class TtsHelper(private val context: Context) {
                 }
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
+
                     override fun onDone(utteranceId: String?) {
-                        handler.post { onDoneCallback?.invoke() }
+                        finishUtterance(utteranceId)
                     }
+
                     @Deprecated("Deprecated")
                     override fun onError(utteranceId: String?) {
-                        handler.post { onDoneCallback?.invoke() }
+                        finishUtterance(utteranceId)
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        finishUtterance(utteranceId)
+                    }
+
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        finishUtterance(utteranceId)
                     }
                 })
             }
@@ -50,9 +62,7 @@ class TtsHelper(private val context: Context) {
     }
 
     fun speak(text: String, onDone: () -> Unit = {}) {
-        onDoneCallback = onDone
-
-        if (!isReady) {
+        if (!isReady || tts == null) {
             handler.post {
                 Toast.makeText(
                     context,
@@ -63,37 +73,55 @@ class TtsHelper(private val context: Context) {
             }
             return
         }
+        if (text.isBlank()) {
+            handler.post { onDone() }
+            return
+        }
 
         val utteranceId = UUID.randomUUID().toString()
+        completionCallbacks[utteranceId] = onDone
+
+        // Register the timeout before starting speech so even a very short
+        // utterance cannot race timeout registration against its completion event.
+        val timeout = Runnable { finishUtterance(utteranceId) }
+        timeoutCallbacks[utteranceId] = timeout
+        handler.postDelayed(timeout, 60_000L)
+
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            ?: TextToSpeech.ERROR
 
         if (result != TextToSpeech.SUCCESS) {
             handler.post {
                 Toast.makeText(context, "TTS failed to start.", Toast.LENGTH_SHORT).show()
-                onDone()
             }
-            return
+            finishUtterance(utteranceId)
         }
+    }
 
-        // Safety timeout: reset button after 60 seconds max
-        handler.postDelayed({
-            if (tts?.isSpeaking != true) {
-                onDoneCallback?.invoke()
-            }
-        }, 60000)
+    /** Complete only the callback associated with this exact utterance ID. */
+    private fun finishUtterance(utteranceId: String?) {
+        if (utteranceId.isNullOrBlank()) return
+        val callback = completionCallbacks.remove(utteranceId) ?: return
+        timeoutCallbacks.remove(utteranceId)?.let { handler.removeCallbacks(it) }
+        handler.post { callback() }
     }
 
     fun stop() {
+        val activeIds = completionCallbacks.keys.toList()
         tts?.stop()
-        handler.post { onDoneCallback?.invoke() }
-        onDoneCallback = null
+        // Some TTS engines omit onStop. Drain callbacks explicitly; duplicate
+        // listener events are harmless because finishUtterance removes by ID.
+        activeIds.forEach { finishUtterance(it) }
     }
 
     fun isSpeaking(): Boolean = tts?.isSpeaking == true
 
     fun shutdown() {
-        handler.removeCallbacksAndMessages(null)
         tts?.stop()
+        completionCallbacks.clear()
+        timeoutCallbacks.values.forEach { handler.removeCallbacks(it) }
+        timeoutCallbacks.clear()
+        handler.removeCallbacksAndMessages(null)
         tts?.shutdown()
         tts = null
         isReady = false
