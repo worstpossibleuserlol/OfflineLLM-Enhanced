@@ -18,8 +18,7 @@ import java.nio.file.StandardCopyOption
  */
 class ModelDownloadQueueStore(private val file: File) {
     companion object {
-        const val MAX_QUEUED_DOWNLOADS = 20
-        private const val MAX_QUEUE_FILE_BYTES = 256 * 1024L
+        private const val MAX_QUEUE_FILE_BYTES = 1024 * 1024L
     }
 
     @Serializable
@@ -46,10 +45,6 @@ class ModelDownloadQueueStore(private val file: File) {
     fun save(items: List<HubModelFile>) = synchronized(lock) {
         val clean = sanitize(items)
         require(clean.size == items.size) { "Queue contains duplicate or invalid model entries." }
-        require(clean.size <= MAX_QUEUED_DOWNLOADS) {
-            "The download queue is limited to $MAX_QUEUED_DOWNLOADS items."
-        }
-
         val parent = file.parentFile ?: throw IllegalStateException("Queue storage has no parent directory.")
         if (!parent.exists() && !parent.mkdirs()) {
             throw IllegalStateException("Could not create the download queue directory.")
@@ -82,7 +77,6 @@ class ModelDownloadQueueStore(private val file: File) {
     }
 
     private fun sanitize(items: List<HubModelFile>): List<HubModelFile> {
-        if (items.size > MAX_QUEUED_DOWNLOADS) return emptyList()
         val seen = HashSet<String>()
         val valid = ArrayList<HubModelFile>(items.size)
         for (item in items) {
