@@ -98,6 +98,7 @@ class ChatViewModel @Inject constructor(
         onError = { message -> _uiState.update { it.copy(isListening = false, errorMessage = message) } }
     )
     private var navigationJob: kotlinx.coroutines.Job? = null
+    @Volatile private var initialized = false
 
     init {
         setupCollectors()
@@ -193,6 +194,8 @@ class ChatViewModel @Inject constructor(
     }
 
     fun initialize() {
+        if (initialized) return
+        initialized = true
         viewModelScope.launch {
             // Reconcile the local file/index stores before the first conversation is loaded.
             runCatching { reconcileLocalAttachments() }
@@ -209,6 +212,32 @@ class ChatViewModel @Inject constructor(
             val modelId = settingsRepository.activeModelId
             if (modelId != -1L) {
                 loadModelForConversation(conversation)
+            }
+        }
+    }
+
+    /**
+     * SET Studio temporarily swaps the singleton native model context. Rebuild the
+     * chat context from its saved conversation when the chat destination resumes.
+     */
+    fun restoreAfterExternalStudio() {
+        if (!initialized || !settingsRepository.pendingChatModelRestore) return
+        settingsRepository.pendingChatModelRestore = false
+        val modelId = settingsRepository.activeModelId
+        if (modelId <= 0L) return
+
+        viewModelScope.launch {
+            val conversation = _uiState.value.currentConversation
+                ?: chatRepository.getMostRecentConversation()
+                ?: return@launch
+            if (_uiState.value.isGenerating) {
+                inferenceEngine.stopGeneration()
+                _uiState.update { it.copy(isGenerating = false, partialResponse = "") }
+            }
+            _uiState.update { it.copy(contextUsed = 0, errorMessage = null) }
+            val restored = loadModelForConversation(conversation)
+            if (!restored) {
+                _uiState.update { it.copy(errorMessage = "SET Studio finished, but the previous chat model could not be restored. Reload it from Settings.") }
             }
         }
     }
