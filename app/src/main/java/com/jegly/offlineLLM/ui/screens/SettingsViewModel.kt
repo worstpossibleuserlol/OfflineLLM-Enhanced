@@ -316,7 +316,8 @@ class SettingsViewModel @Inject constructor(
                     )
                 }
                 if (benchmarkStopRequested) {
-                    finishBenchmarkPause()
+                    if (benchmarkResetRequested) finishBenchmarkReset()
+                    else finishBenchmarkPause()
                     return@launch
                 }
 
@@ -325,7 +326,8 @@ class SettingsViewModel @Inject constructor(
                 }
                 _uiState.update { it.copy(gpuDriverInfo = gpuDriverInfo) }
                 if (benchmarkStopRequested) {
-                    finishBenchmarkPause()
+                    if (benchmarkResetRequested) finishBenchmarkReset()
+                    else finishBenchmarkPause()
                     return@launch
                 }
 
