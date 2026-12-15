@@ -191,7 +191,14 @@ class ChatRepository @Inject constructor(
 
     suspend fun getModelByPath(path: String): ModelInfo? = modelDao.getModelByPath(path)
 
-    suspend fun addModel(model: ModelInfo): Long = modelDao.insert(model)
+    suspend fun addModel(model: ModelInfo): Long {
+        return if (model.id > 0L) {
+            modelDao.update(model)
+            model.id
+        } else {
+            modelDao.insert(model)
+        }
+    }
 
     suspend fun deleteModel(id: Long) = modelDao.delete(id)
 
