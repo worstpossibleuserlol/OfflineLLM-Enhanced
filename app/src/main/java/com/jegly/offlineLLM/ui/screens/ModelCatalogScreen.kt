@@ -79,7 +79,7 @@ fun ModelCatalogScreen(
             if (state.downloadQueue.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Download queue · ${state.downloadQueue.size}/20",
+                        "Download queue · ${state.downloadQueue.size} model(s)",
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall
                     )
