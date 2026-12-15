@@ -29,6 +29,8 @@ public:
     // Called by the generation thread after the native loop has stopped.
     void stopCompletion();
     std::string benchModel(int pp, int tg, int pl, int nr);
+    void requestBenchmarkStop() noexcept;
+    void resetBenchmark() noexcept;
     ~LLMInference();
 
 private:
@@ -62,6 +64,20 @@ private:
     int _responseNumTokens = 0;
     int _nCtxUsed = 0;
     std::atomic_bool _stopRequested{false};
+    std::atomic_bool _benchmarkStopRequested{false};
+    struct BenchmarkSession {
+        bool active = false;
+        int pp = 0;
+        int tg = 0;
+        int pl = 0;
+        int nr = 0;
+        int completed = 0;
+        double ppAvg = 0.0;
+        double tgAvg = 0.0;
+        double ppSquares = 0.0;
+        double tgSquares = 0.0;
+    };
+    BenchmarkSession _benchmarkSession;
 
     llama_batch g_batch;
 
