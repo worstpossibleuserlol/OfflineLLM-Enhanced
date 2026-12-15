@@ -19,7 +19,7 @@ data class SelfEvaluationTrainingConfig(
     val judgeModelId: Long = -1L,
     val topic: String = "General knowledge",
     val difficulty: String = "Intermediate",
-    val questionFormat: String = "Mixed",
+    val questionFormat: String = "Open-ended",
     val questionCount: Int = 5,
     /** Zero means keep retrying until the question passes or the user stops the session. */
     val maxAttemptsPerQuestion: Int = 0,
